@@ -1,5 +1,5 @@
 // Builds Python course lessons: runs every <run> block, writes the expanded _Draft.html and a notebook.
-// Source: Content/PythonCourse/<Lesson>/blog/<Lesson>.src.html
+// Source: Content/PythonCourse/<Lesson>/blog/<Lesson>.src.html or Content/MLSeries/<Lesson>/blog/<Lesson>.src.html
 // Usage: node scripts/build-lessons.mjs
 import { readdirSync, readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -10,14 +10,16 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 // The folder that holds Content/ and .venv; override when the site lives in a standalone repo.
 const repo = path.resolve(process.env.WORKSPACE_ROOT ?? path.join(root, "../.."));
 const python = path.join(repo, ".venv/bin/python");
-const lessonsDir = path.join(repo, "Content/PythonCourse");
+// Lesson sources live under one of these course folders
+const courseDirs = ["Content/PythonCourse", "Content/MLSeries"];
 const GITHUB = "https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main";
 
 const escapeHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const attr = (attrs, name) => attrs.match(new RegExp(`${name}="([^"]*)"`))?.[1];
 const TOKEN = /<run([^>]*)>\n?([\s\S]*?)<\/run>|<writefile name="([^"]+)"([^>]*)>\n?([\s\S]*?)<\/writefile>/g;
 
-function build(folder) {
+function build(courseDir, folder) {
+  const lessonsDir = path.join(repo, courseDir);
   const blogDir = path.join(lessonsDir, folder, "blog");
   const srcPath = path.join(blogDir, `${folder}.src.html`);
   if (!existsSync(srcPath)) return null;
@@ -71,7 +73,7 @@ function build(folder) {
   html = html.replace(/<codeblock lang="([^"]*)">\n?([\s\S]*?)<\/codeblock>/g, (_, lang, code) =>
     `<pre data-role="code" data-lang="${lang}"><code>${escapeHtml(code.replace(/\s+$/, ""))}</code></pre>`);
 
-  const notebookPath = `Content/PythonCourse/${folder}/notebook/${folder}.ipynb`;
+  const notebookPath = `${courseDir}/${folder}/notebook/${folder}.ipynb`;
   const getCode = `<h2>Get the Code</h2>\n<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="${GITHUB}/${notebookPath}">${folder}.ipynb</a>.</p>\n`;
   const summaryAt = html.lastIndexOf("<h2>Summary</h2>");
   html = summaryAt >= 0 ? html.slice(0, summaryAt) + getCode + html.slice(summaryAt) : html + getCode;
@@ -113,13 +115,18 @@ function build(folder) {
   return { folder, blocks: blocks.length, words: body.replace(TOKEN, "").replace(/<[^>]+>/g, " ").split(/\s+/).filter(Boolean).length };
 }
 
-if (!existsSync(lessonsDir)) {
-  console.log("No lessons found");
-} else {
-  const only = process.argv[2];
+const only = process.argv[2];
+let found = false;
+for (const courseDir of courseDirs) {
+  const lessonsDir = path.join(repo, courseDir);
+  if (!existsSync(lessonsDir)) continue;
   for (const folder of readdirSync(lessonsDir).sort()) {
     if (only && folder !== only) continue;
-    const r = build(folder);
-    if (r) console.log(`${r.folder}: ${r.blocks} runnable blocks, ~${r.words} words of prose`);
+    const r = build(courseDir, folder);
+    if (r) {
+      found = true;
+      console.log(`${r.folder}: ${r.blocks} runnable blocks, ~${r.words} words of prose`);
+    }
   }
 }
+if (!found) console.log("No lessons found");

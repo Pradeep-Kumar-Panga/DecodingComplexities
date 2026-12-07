@@ -13,7 +13,7 @@ export type StartCard = {
   href: string;
 };
 
-const ORDER = ["ml-foundations", "python-for-beginners", "ibm-i-essentials"];
+const ORDER = ["ml-foundations", "machine-learning-a-to-z", "python-for-beginners", "ibm-i-essentials"];
 const PREVIEW = 6;
 
 export function getStartCards(sectionSlug?: string): StartCard[] {

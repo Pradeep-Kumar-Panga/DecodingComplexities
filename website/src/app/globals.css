@@ -150,6 +150,46 @@ body {
 .post-body pre[data-role] + pre[data-role] {
   margin-top: 0.6rem;
 }
+.post-body details {
+  margin: 0.9rem 0 1.4rem;
+  border: 1px solid #cbd5e1;
+  border-left: 4px solid #0ea2d2;
+  border-radius: 0.6rem;
+  background: #f8fafc;
+}
+.post-body summary {
+  cursor: pointer;
+  padding: 0.6rem 1rem;
+  font-weight: 600;
+  color: #0b82ac;
+  list-style: none;
+  user-select: none;
+}
+.post-body summary::-webkit-details-marker {
+  display: none;
+}
+.post-body summary::before {
+  content: "\25B8";
+  display: inline-block;
+  margin-right: 0.5rem;
+  transition: transform 0.15s;
+}
+.post-body details[open] > summary::before {
+  transform: rotate(90deg);
+}
+.post-body details[open] > summary {
+  border-bottom: 1px solid #cbd5e1;
+}
+.post-body details > :not(summary) {
+  margin-left: 1rem;
+  margin-right: 1rem;
+}
+.post-body details > :last-child {
+  margin-bottom: 1rem;
+}
+.post-body details > summary + * {
+  margin-top: 0.9rem;
+}
 .post-body table {
   display: block;
   max-width: 100%;
@@ -306,6 +346,17 @@ body {
   }
   .post-body pre[data-role="output"]::before {
     color: #6dcdee;
+  }
+  .post-body details {
+    background: #0f172a;
+    border-color: #334155;
+    border-left-color: #30b5e0;
+  }
+  .post-body summary {
+    color: #6dcdee;
+  }
+  .post-body details[open] > summary {
+    border-bottom-color: #334155;
   }
   .post-body td,
   .post-body th {
