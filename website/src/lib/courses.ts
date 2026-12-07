@@ -1,11 +1,28 @@
 import { getAllPosts, type Post } from "./posts";
 
+export type CourseModule = {
+  title: string;
+  slugs: string[];
+  // Modules with a slug and goal get an overview page.
+  slug?: string;
+  goal?: string;
+  outcomes?: string[];
+};
+
+export type CourseStart = {
+  audience: string[];
+  assumes: { text: string; href?: string }[];
+  setup: { text: string; href?: string; code?: string }[];
+  roadmap: { title: string; summary: string }[];
+};
+
 export type Course = {
   id: string;
   section: string;
   title: string;
   description: string;
-  modules: { title: string; slugs: string[] }[];
+  start?: CourseStart;
+  modules: CourseModule[];
 };
 
 export const COURSES: Course[] = [
@@ -114,10 +131,56 @@ export const COURSES: Course[] = [
       },
     ],
   },
+  {
+    id: "machine-learning-a-to-z",
+    section: "ml-and-math",
+    title: "Machine Learning A to Z",
+    description: "A beginner course in machine learning, from what a model is to running one in production. Python code you can run, with the maths taught from the basics as each lesson needs it.",
+    start: {
+      audience: [
+        "You are new to machine learning and want to understand how it works, not only call a library.",
+        "You can write basic Python and remember school maths. Everything else, including the maths, is taught as each lesson needs it.",
+      ],
+      assumes: [
+        { text: "Basic Python: variables, loops, functions and lists.", href: "/courses/python-for-beginners" },
+        { text: "School maths: arithmetic, fractions, percentages and reading a graph." },
+      ],
+      setup: [
+        { text: "Install Python 3 and create a virtual environment for the course.", href: "/courses/python-for-beginners/python-pip-virtual-environments" },
+        { text: "Install scikit-learn (it brings NumPy with it). Each lesson names any library it adds.", code: "pip install scikit-learn" },
+        { text: "Run each lesson's code blocks top to bottom in one notebook or session, because they share variables." },
+      ],
+      roadmap: [
+        { title: "Foundations and your first model", summary: "What machine learning is, loss functions, linear regression built and solved two ways, and the vectors, matrices and derivatives it needs." },
+        { title: "Data and honest evaluation", summary: "Train, validation and test sets, cleaning and encoding data, scaling, data leakage and cross-validation." },
+        { title: "Generalization", summary: "Overfitting, the bias-variance tradeoff, ridge and lasso regularization, and hyperparameter tuning." },
+        { title: "Classification", summary: "Probability, Naive Bayes, logistic regression, evaluation metrics, nearest neighbors, trees, forests and support vector machines." },
+        { title: "Unsupervised learning and the linear algebra behind it", summary: "k-means, PCA, eigenvalues, SVD and low-rank approximation." },
+        { title: "Neural networks", summary: "The perceptron, activation functions, backpropagation, a network from scratch, and attention as matrix multiplication." },
+        { title: "From notebook to production", summary: "Reproducibility, saving models, serving predictions, data validation, testing, monitoring and an end-to-end project." },
+      ],
+    },
+    modules: [
+      {
+        title: "Foundations and your first model",
+        slug: "foundations-and-your-first-model",
+        goal: "Understand what machine learning is, then build a first model and solve it two ways.",
+        outcomes: [
+          "Explain how learning from examples differs from writing rules, and name the parts of a supervised problem.",
+          "Turn a model's errors into a single number with a loss function, and report them with MAE, RMSE and R-squared.",
+          "Fit a linear regression with gradient descent and by solving the normal equation.",
+          "Use vectors, matrices, derivatives and gradients as the working parts of a model.",
+        ],
+        slugs: ["what-is-machine-learning"],
+      },
+    ],
+  },
 ];
 
+export type ResolvedModule = Omit<CourseModule, "slugs"> & { lessons: { number: number; post: Post }[] };
+
 export type ResolvedCourse = Omit<Course, "modules"> & {
-  modules: { title: string; lessons: { number: number; post: Post }[] }[];
+  modules: ResolvedModule[];
   lessons: Post[];
   minutes: number;
 };
@@ -125,9 +188,9 @@ export type ResolvedCourse = Omit<Course, "modules"> & {
 function resolve(course: Course): ResolvedCourse {
   const all = getAllPosts();
   let n = 0;
-  const modules = course.modules.map((m) => ({
-    title: m.title,
-    lessons: m.slugs.map((slug) => {
+  const modules = course.modules.map(({ slugs, ...m }) => ({
+    ...m,
+    lessons: slugs.map((slug) => {
       const post = all.find((p) => p.slug === slug);
       if (!post) throw new Error(`Course "${course.id}" references unknown post slug "${slug}"`);
       return { number: ++n, post };

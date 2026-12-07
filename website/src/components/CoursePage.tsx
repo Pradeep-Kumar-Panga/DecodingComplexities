@@ -15,7 +15,7 @@ export function CoursePage({ course }: { course: ResolvedCourse }) {
         <Link href={`/${section.slug}`} className="hover:text-brand-700">{section.short}</Link>
       </nav>
       <p className="text-xs font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">
-        Course · {course.lessons.length} lessons · about {hours > 0 ? `${hours} h ` : ""}{mins} min of reading
+        Course · {course.lessons.length} {course.lessons.length === 1 ? "lesson" : "lessons"} · about {hours > 0 ? `${hours} h ` : ""}{mins} min of reading
       </p>
       <h1 className="mt-1 text-3xl font-bold tracking-tight">{course.title}</h1>
       <p className="mt-3 text-slate-600 dark:text-slate-400">{course.description}</p>
@@ -25,12 +25,26 @@ export function CoursePage({ course }: { course: ResolvedCourse }) {
       >
         Start lesson 1
       </Link>
+      {course.start && (
+        <Link
+          href={`/courses/${course.id}/start`}
+          className="ml-4 mt-5 inline-block text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300"
+        >
+          New here? Start here
+        </Link>
+      )}
 
       {course.modules.map((m, mi) => (
         <section key={m.title} className="mt-10">
           <h2 className="mb-3 border-b border-slate-200 pb-2 text-lg font-bold dark:border-slate-800">
             <span className="mr-2 text-slate-400">Module {mi + 1}</span>
-            {m.title}
+            {m.slug && m.goal ? (
+              <Link href={`/courses/${course.id}/modules/${m.slug}`} className="hover:text-brand-700 dark:hover:text-brand-300">
+                {m.title}
+              </Link>
+            ) : (
+              m.title
+            )}
           </h2>
           <ol className="space-y-2">
             {m.lessons.map(({ number, post }) => (

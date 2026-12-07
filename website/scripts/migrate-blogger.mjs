@@ -535,9 +535,11 @@ for (const e of postEntries) {
 
 // Lessons written for the new site (built by scripts/build-lessons.mjs)
 
-const lessonsDir = path.resolve(workspace, "Content/PythonCourse");
+const lessonCourseDirs = ["Content/PythonCourse", "Content/MLSeries"];
 let lessonsWritten = 0;
-if (existsSync(lessonsDir)) {
+for (const courseDir of lessonCourseDirs) {
+  const lessonsDir = path.resolve(workspace, courseDir);
+  if (!existsSync(lessonsDir)) continue;
   for (const folder of readdirSync(lessonsDir).sort()) {
     const draft = path.join(lessonsDir, folder, "blog", `${folder}_Draft.html`);
     if (!existsSync(draft)) continue;

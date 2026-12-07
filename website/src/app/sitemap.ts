@@ -13,6 +13,10 @@ export default function sitemap(): MetadataRoute.Sitemap {
     ...SECTIONS.map((s) => ({ url: `${SITE.url}/${s.slug}` })),
     ...HUBS.map((h) => ({ url: `${SITE.url}/${h.slug}` })),
     ...COURSES.map((c) => ({ url: `${SITE.url}/courses/${c.id}` })),
+    ...COURSES.filter((c) => c.start).map((c) => ({ url: `${SITE.url}/courses/${c.id}/start` })),
+    ...COURSES.flatMap((c) =>
+      c.modules.filter((m) => m.slug && m.goal).map((m) => ({ url: `${SITE.url}/courses/${c.id}/modules/${m.slug}` })),
+    ),
     { url: `${SITE.url}/about` },
     { url: `${SITE.url}/privacy` },
     ...getTopics().map((t) => ({ url: `${SITE.url}/topics/${t.slug}` })),
