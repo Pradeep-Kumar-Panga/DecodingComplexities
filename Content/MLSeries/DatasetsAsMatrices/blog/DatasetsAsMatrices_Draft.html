@@ -1,0 +1,177 @@
+<!-- {"slug":"datasets-as-matrices","course":"machine-learning-a-to-z","date":"2026-12-07","labels":["Machine Learning","Mathematics"],"title":"Datasets as Matrices","excerpt":"Store a dataset as a matrix, multiply by a matrix to predict for every example at once, and see a matrix as a transformation."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Describe a dataset as a matrix with one row per example and one column per feature, and read its shape.</li>
+<li>Multiply a matrix by a vector or by another matrix, and say which shapes are allowed.</li>
+<li>Explain a matrix as a transformation of points, and use the transpose.</li>
+</ul>
+
+<h2>A Matrix Is a Table of Numbers</h2>
+<p>A <b>matrix</b> is a rectangular grid of numbers arranged in rows and columns. A matrix with 8 rows and 3 columns is called 8 by 3, and that pair is its <b>shape</b>. A dataset fits this form naturally: each row is one example (one vector of features) and each column is one feature across all the examples. We keep using the eight made-up houses, with size, bedrooms and age as the columns.</p>
+<pre data-role="code" data-lang="python"><code>import numpy as np
+
+X = np.array([
+    [50, 1, 30], [65, 2, 20], [80, 2, 15], [95, 3, 10],
+    [110, 3, 25], [120, 4, 5], [70, 2, 40], [100, 3, 12],
+], dtype=float)
+price = np.array([150, 195, 245, 295, 325, 390, 205, 305], dtype=float)
+
+print("Shape:", X.shape)
+print("One example (a row):", X[0])
+print("One feature across all examples (a column):", X[:, 0])</code></pre>
+<pre data-role="output"><code>Shape: (8, 3)
+One example (a row): [50.  1. 30.]
+One feature across all examples (a column): [ 50.  65.  80.  95. 110. 120.  70. 100.]</code></pre>
+<p>In <code>X[:, 0]</code>, the colon means "all rows" and 0 picks the first column. Why store data this way instead of as a list of lists? Because matrix arithmetic does the same work on every row at once, in fast compiled code, and the rest of this lesson shows the operations that make that possible.</p>
+
+<h2>Matrix Times Vector: Predictions for Every Row</h2>
+<p>In a linear model (see <a href="/courses/machine-learning-a-to-z/linear-regression">Linear Regression</a>) a prediction is the dot product of the weights with one house's features, plus the intercept. For a whole matrix, <b>matrix-vector multiplication</b> takes the dot product of each row with the vector and returns one number per row. We take weights fitted to these houses:</p>
+<pre data-role="code" data-lang="python"><code>weights = np.array([2.57, 14.36, -0.56])
+intercept = 17.29
+
+predictions = X @ weights + intercept
+print("Shape of the result:", predictions.shape)
+print("Predictions:", predictions.round(1))
+
+one_by_one = np.array([row @ weights + intercept for row in X])
+print("Same as looping over the rows:", np.allclose(predictions, one_by_one))</code></pre>
+<pre data-role="output"><code>Shape of the result: (8,)
+Predictions: [143.4 201.9 243.2 298.9 329.1 380.3 203.5 310.6]
+Same as looping over the rows: True</code></pre>
+<p>One line replaces the loop. <code>np.allclose</code> checks that two arrays are equal up to tiny rounding differences. The multiplication only works when the number of columns of the matrix equals the length of the vector: shape (8, 3) times length 3 gives length 8, which is the rule <b>(m by n) times (n)</b> gives <b>(m)</b>. Give it a vector of the wrong length and it refuses:</p>
+<pre data-role="code" data-lang="python"><code>bad_weights = np.array([2.57, 14.36])
+X @ bad_weights</code></pre>
+<pre data-role="output"><code>ValueError: matmul: Input operand 1 has a mismatch in its core dimension 0, with gufunc signature (n?,k),(k,m?)-&gt;(n?,m?) (size 2 is different from 3)</code></pre>
+<p>NumPy stops with an error that names the mismatch, which is far better than a quietly wrong answer.</p>
+
+<h2>Matrix Times Matrix</h2>
+<p>Suppose we want predictions from two different models at once. Stack their weight vectors as the columns of a 3 by 2 matrix. The product of an 8 by 3 matrix and a 3 by 2 matrix is an 8 by 2 matrix: entry (i, j) is the dot product of row i of the first with column j of the second. The rule is <b>(m by n) times (n by p) gives (m by p)</b>: the two inner numbers must match and they disappear, leaving the outer ones.</p>
+<pre data-role="code" data-lang="python"><code>W = np.array([
+    [2.57, 3.0],
+    [14.36, 5.0],
+    [-0.56, -1.0],
+])   # column 0: fitted model, column 1: a hand-picked model
+both = X @ W + np.array([17.29, 20.0])
+
+print("X shape", X.shape, "times W shape", W.shape, "gives", both.shape)
+print("First three houses, both models:")
+print(both[:3].round(1))</code></pre>
+<pre data-role="output"><code>X shape (8, 3) times W shape (3, 2) gives (8, 2)
+First three houses, both models:
+[[143.4 145. ]
+ [201.9 205. ]
+ [243.2 255. ]]</code></pre>
+<p>This is exactly what a layer of a neural network does: multiply the inputs by a matrix of weights to get several outputs at once. The matrix is where the model's knowledge lives.</p>
+
+<h2>The Transpose</h2>
+<p>The <b>transpose</b> of a matrix swaps its rows and columns, so an 8 by 3 matrix becomes 3 by 8. In NumPy it is <code>X.T</code>. It is useful because it lets us multiply a matrix with itself in a meaningful way: <code>X.T @ X</code> is 3 by 3, and each entry is the dot product of two feature columns.</p>
+<pre data-role="code" data-lang="python"><code>print("Shape of X.T:", X.T.shape)
+gram = X.T @ X
+print("Shape of X.T @ X:", gram.shape)
+print("Entry (0, 0):", gram[0, 0], "| sum of squared sizes:", (X[:, 0] ** 2).sum())
+print("Entry (0, 1):", gram[0, 1], "| size column dot bedrooms column:", X[:, 0] @ X[:, 1])</code></pre>
+<pre data-role="output"><code>Shape of X.T: (3, 8)
+Shape of X.T @ X: (3, 3)
+Entry (0, 0): 63550.0 | sum of squared sizes: 63550.0
+Entry (0, 1): 1875.0 | size column dot bedrooms column: 1875.0</code></pre>
+<p>This small matrix <code>X.T @ X</code> comes back when <a href="/courses/machine-learning-a-to-z/the-normal-equation">solving linear regression in one step</a>.</p>
+
+<h2>A Matrix as a Transformation</h2>
+<p>There is a second way to read a matrix. Multiplying a matrix by a vector produces another vector, so the matrix acts as a <b>transformation</b>: a rule that moves every point somewhere new. Take the corners of a unit square, stored as the columns of a 2 by 4 matrix, and apply two 2 by 2 matrices to them. The first stretches the x direction by 2 and squashes the y direction by half, and the second rotates every point a quarter turn counter-clockwise.</p>
+<pre data-role="code" data-lang="python"><code>square = np.array([
+    [0, 1, 1, 0],
+    [0, 0, 1, 1],
+], dtype=float)   # four corners, one per column
+
+stretch = np.array([[2.0, 0.0], [0.0, 0.5]])
+rotate = np.array([[0.0, -1.0], [1.0, 0.0]])
+
+print("Corners (x row, then y row):")
+print(square)
+print("After stretch:")
+print(stretch @ square)
+print("After rotate:")
+print(rotate @ square)</code></pre>
+<pre data-role="output"><code>Corners (x row, then y row):
+[[0. 1. 1. 0.]
+ [0. 0. 1. 1.]]
+After stretch:
+[[0.  2.  2.  0. ]
+ [0.  0.  0.5 0.5]]
+After rotate:
+[[ 0.  0. -1. -1.]
+ [ 0.  1.  1.  0.]]</code></pre>
+<figure><img src="/images/courses/machine-learning-a-to-z/datasets-as-matrices-transformation.svg" alt="Three panels. A unit square; the same square stretched to twice the width and half the height; and the square rotated a quarter turn counter-clockwise. An orange dot marks where the corner (1, 0) ends up in each." width="663" height="154" loading="lazy"><figcaption>The unit square before and after each matrix. The orange dot is the corner (1, 0): the stretch moves it to (2, 0) and the rotation to (0, 1).</figcaption></figure>
+<p>The stretch doubled every x value and halved every y value. The rotation sent the corner (1, 0) to (0, 1) and the corner (0, 1) to (-1, 0). Notice that a matrix's columns tell you where the two unit directions land: the first column of <code>rotate</code> is (0, 1), where (1, 0) went. This view explains something from the vector lesson. Changing a feature's units is itself a transformation: multiplying <code>X</code> by a matrix with numbers on its diagonal rescales each column.</p>
+<pre data-role="code" data-lang="python"><code>scale = np.diag([1 / 100, 1 / 4, 1 / 40])   # a matrix with values only on the diagonal
+X_scaled = X @ scale
+print("Column ranges before:", np.ptp(X, axis=0))
+print("Column ranges after: ", np.ptp(X_scaled, axis=0).round(2))</code></pre>
+<pre data-role="output"><code>Column ranges before: [70.  3. 35.]
+Column ranges after:  [0.7  0.75 0.88]</code></pre>
+<p><code>np.ptp</code> ("peak to peak") gives the range of each column, the largest value minus the smallest. After the transformation all three features have a comparable spread, which is the idea behind feature scaling.</p>
+
+<h2>In Production</h2>
+<p>The shape error above was loud, but some shape mistakes are silent. When two arrays of different shapes are combined, NumPy can stretch one to fit, a behaviour called <b>broadcasting</b>. If predictions come back as a column (shape 8 by 1) but the labels are a flat list (shape 8), subtracting them does not fail:</p>
+<pre data-role="code" data-lang="python"><code>from sklearn.linear_model import LinearRegression
+
+model = LinearRegression().fit(X, price)
+column_predictions = model.predict(X).reshape(-1, 1)   # shape (8, 1)
+
+wrong = price - column_predictions
+print("Shape of price - predictions:", wrong.shape)
+print("MSE from the wrong shape:", round((wrong ** 2).mean(), 1))
+print("MSE with matching shapes: ", round(((price - model.predict(X)) ** 2).mean(), 1))</code></pre>
+<pre data-role="output"><code>Shape of price - predictions: (8, 8)
+MSE from the wrong shape: 10927.6
+MSE with matching shapes:  31.7</code></pre>
+<p>The "difference" became an 8 by 8 table that compares every price with every prediction, and the resulting number is meaningless. No error was raised. Always print the shape of an array when it comes out of one step and goes into another.</p>
+
+<h2>Exercises</h2>
+<p><b>Exercise 1.</b> What is the shape of the product of a 4 by 5 matrix and a 5 by 2 matrix? Check with NumPy.</p>
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>print((np.zeros((4, 5)) @ np.zeros((5, 2))).shape)</code></pre>
+<pre data-role="output"><code>(4, 2)</code></pre>
+<p>(4 by 5) times (5 by 2) gives 4 by 2: the matching 5s cancel.</p>
+</details>
+<p><b>Exercise 2.</b> What is the shape of <code>X.T @ price</code>, and what does each entry mean?</p>
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>result = X.T @ price
+print(result.shape)
+print(result)
+print("Check, size column dot price:", X[:, 0] @ price)</code></pre>
+<pre data-role="output"><code>(3,)
+[195200.   5775.  36960.]
+Check, size column dot price: 195200.0</code></pre>
+<p>The result has 3 entries, one per feature. Each is the dot product of a feature column with the price column.</p>
+</details>
+<p><b>Exercise 3.</b> Rotate the point (2, 1) a quarter turn counter-clockwise with the <code>rotate</code> matrix.</p>
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>print(rotate @ np.array([2.0, 1.0]))</code></pre>
+<pre data-role="output"><code>[-1.  2.]</code></pre>
+<p>The point moves to (-1, 2): the x value 2 becomes the y value, and the y value 1 becomes minus the new x value.</p>
+</details>
+
+<h2>Check Yourself</h2>
+<p><b>1.</b> In a dataset matrix, what do rows and columns stand for?</p>
+<details><summary>Answer</summary><p>Each row is one example and each column is one feature.</p></details>
+<p><b>2.</b> Which shapes can be multiplied, and what shape results?</p>
+<details><summary>Answer</summary><p>The inner dimensions must match: (m by n) times (n by p) gives (m by p).</p></details>
+<p><b>3.</b> What does <code>X @ weights</code> compute?</p>
+<details><summary>Answer</summary><p>The dot product of every row of X with the weight vector, one number per example.</p></details>
+<p><b>4.</b> What does the transpose do?</p>
+<details><summary>Answer</summary><p>It swaps the rows and columns of a matrix, so an m by n matrix becomes n by m.</p></details>
+<p><b>5.</b> What does it mean to see a matrix as a transformation?</p>
+<details><summary>Answer</summary><p>Multiplying by the matrix moves every vector to a new place, for example stretching or rotating it, and the columns show where the unit directions land.</p></details>
+
+<h2>Get the Code</h2>
+<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/MLSeries/DatasetsAsMatrices/notebook/DatasetsAsMatrices.ipynb">DatasetsAsMatrices.ipynb</a>.</p>
+<h2>Summary</h2>
+<ul>
+<li>A dataset is a matrix: one row per example, one column per feature, with its shape written (examples, features).</li>
+<li>Matrix-vector multiplication gives the prediction for every row at once, and (m by n) times (n by p) gives (m by p).</li>
+<li>The transpose swaps rows and columns, and <code>X.T @ X</code> collects the dot products of all pairs of feature columns.</li>
+<li>A matrix is also a transformation: a stretch and a rotation moved the corners of a square, and a diagonal matrix rescaled the features.</li>
+<li>Broadcasting can hide a shape mistake: a (8, 1) array minus an (8,) array gave an 8 by 8 table and a wrong MSE without any error.</li>
+</ul>

@@ -1,0 +1,142 @@
+<!-- {"slug":"features-labels-and-the-model","course":"machine-learning-a-to-z","date":"2026-12-07","labels":["Machine Learning","Mathematics"],"title":"Features, Labels and the Model","excerpt":"Describe a supervised problem as features, a label and a model, and write each example as a vector you can measure."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Name the features, the label and the model in a supervised learning problem.</li>
+<li>Write one example as a vector, and a dataset as a list of vectors with a matching list of labels.</li>
+<li>Compute a vector's magnitude and the distance between two examples, and say why the units of a feature matter.</li>
+</ul>
+
+<h2>The Parts of a Supervised Problem</h2>
+<p>In a supervised problem (one where every example comes with the right answer) there are always three parts.</p>
+<ul>
+<li>The <b>features</b> are the measured facts about one example, the inputs the model sees.</li>
+<li>The <b>label</b> is the answer we want the model to predict.</li>
+<li>The <b>model</b> is a function that takes the features and returns a prediction, using numbers called <b>parameters</b> that training adjusts.</li>
+</ul>
+<p>Our running example is house prices. Each house has three features: its size in square metres, its number of bedrooms and its age in years. The label is its price in thousands. The eight houses below were made up for this lesson so that the numbers are easy to follow.</p>
+
+<h2>One Example as a Vector</h2>
+<p>A <b>vector</b> is an ordered list of numbers. Order matters: the first number is always the size, the second the bedrooms, the third the age. The number of entries is the vector's <b>dimension</b>, here 3. NumPy stores a vector as an <b>array</b>, a block of numbers that supports fast arithmetic. A dataset of several examples is a list of such vectors, which NumPy stacks into a two-dimensional array with one row per example. The labels go in a separate array in the same order.</p>
+<run>
+import numpy as np
+
+# Each row: size (m2), bedrooms, age (years)
+X = np.array([
+    [50, 1, 30], [65, 2, 20], [80, 2, 15], [95, 3, 10],
+    [110, 3, 25], [120, 4, 5], [70, 2, 40], [100, 3, 12],
+], dtype=float)
+y = np.array([150, 195, 245, 295, 325, 390, 205, 305], dtype=float)   # price in thousands
+
+print("Features X has shape", X.shape, "(8 houses, 3 features)")
+print("Labels y has shape", y.shape)
+print("First house:", X[0], "-> price", y[0])
+</run>
+<p>The <b>shape</b> of an array lists its size in each direction. Here <code>(8, 3)</code> says eight rows and three columns. We write the features as <code>X</code> (capital, a table) and the labels as <code>y</code> (lowercase, a single list), which is the convention you will meet in almost every machine learning library.</p>
+
+<h2>The Model: a Function With Adjustable Numbers</h2>
+<p>Now the model. A very simple one adds up the features after multiplying each by a number, and then adds a starting value. The multipliers are called <b>weights</b>, and the starting value is the <b>intercept</b> (or bias). All of them together are the parameters. Here is one hand-picked guess: each square metre adds 3 (thousand), each bedroom adds 5, each year of age takes away 1, and everything starts from 20.</p>
+<run>
+def predict(house, weights, intercept):
+    size, bedrooms, age = house
+    return weights[0] * size + weights[1] * bedrooms + weights[2] * age + intercept
+
+weights, intercept = [3.0, 5.0, -1.0], 20.0
+predictions = np.array([predict(house, weights, intercept) for house in X])
+
+print("Predictions:", predictions)
+print("Real prices:", y)
+print("Total absolute error:", np.abs(y - predictions).sum())
+</run>
+<p>The total absolute error adds up how far off each prediction is, ignoring whether it is too high or too low. Our guess is off by 83.0 in total over the eight houses, and we can try other weights. Raise the weight for bedrooms from 5 to 10 and the error grows to 163.0:</p>
+<run>
+better_or_worse = np.array([predict(house, [3.0, 10.0, -1.0], 20.0) for house in X])
+print("Total absolute error with a bedroom weight of 10:", np.abs(y - better_or_worse).sum())
+</run>
+<p>This is what <b>training</b> means: searching for the parameters that make the predictions close to the labels. Doing the search by hand is slow, so a library does it for us. scikit-learn's <code>LinearRegression</code> finds the weights that give the smallest squared error, and the lessons on <a href="/courses/machine-learning-a-to-z/loss-functions">loss functions</a> and <a href="/courses/machine-learning-a-to-z/gradient-descent-and-the-learning-rate">gradient descent</a> explain how:</p>
+<run>
+from sklearn.linear_model import LinearRegression
+
+model = LinearRegression()
+model.fit(X, y)
+
+print("Learned weights (size, bedrooms, age):", model.coef_.round(2))
+print("Learned intercept:", round(model.intercept_, 2))
+print("Total absolute error:", np.abs(y - model.predict(X)).sum().round(1))
+print("Prediction for a 90 m2, 3-bedroom, 10-year-old house:", model.predict([[90, 3, 10]]).round(1))
+</run>
+<p>Learned weights beat the hand-picked ones on the same eight houses (39.9 against 83.0), which is expected, since they were tuned to them. The model's job is the second half: the prediction for a house it has never seen. Be careful with these numbers, though. Eight houses are far too few to trust, and the real test of a model is on data it did not train on, as the first lessons showed.</p>
+
+<h2>The Size of a Vector</h2>
+<p>Each house is a point in a 3-dimensional space, and we can ask how far apart two houses are. The tool for that is the <b>magnitude</b> (or length) of a vector: square every entry, add the squares, and take the square root. For the vector (3, 4) that is the square root of 9 + 16, which is 5, the long side of the familiar 3-4-5 triangle. NumPy does this with <code>np.linalg.norm</code>.</p>
+<run>
+print("Magnitude of (3, 4):", np.linalg.norm([3, 4]))
+print("Magnitude of the first house:", round(np.linalg.norm(X[0]), 2))
+</run>
+<p>The <b>distance</b> between two houses is the magnitude of the difference between their vectors. Subtracting vectors works entry by entry. Which houses are most alike? Let us measure each house's distance from the first one:</p>
+<run>
+distances = [np.linalg.norm(house - X[0]) for house in X]
+print("Distance from house 0 to each house:", np.round(distances, 1))
+
+difference = X[1] - X[0]
+share = difference ** 2 / (difference ** 2).sum()
+print("House 1 minus house 0:", difference)
+print("Share of the squared distance from each feature:", share.round(2))
+</run>
+<p>The closest house to house 0 (apart from itself) is house 1, at a distance of about 18.1. But look at what drives that number: the size difference of 15 square metres supplies 69% of the squared distance and the age difference of 10 years supplies 31%, while the one extra bedroom supplies almost none (the share rounds to 0.00), even though a bedroom matters a lot to a buyer. The distance is dominated by whichever feature has the biggest numbers. That is why the <i>units</i> of a feature matter: measured in square metres, size shouts, and measured in square kilometres it would vanish. Later lessons on feature scaling fix this.</p>
+
+<h2>In Production</h2>
+<p>The model does not know what its inputs mean. It just multiplies the first number by the first weight. If a live system sends the features in a different order, nothing crashes:</p>
+<run>
+right_order = model.predict([[90, 3, 10]])[0]
+wrong_order = model.predict([[10, 90, 3]])[0]   # age, size, bedrooms by mistake
+print("Prediction with features in the trained order:", round(right_order, 1))
+print("Prediction with the same numbers shuffled:", round(wrong_order, 1))
+</run>
+<p>The shuffled input gives a price above a million (1334.1 thousand), with no error message, because the shape was still (3,). When you deploy a model, keep the feature order and units fixed, written down and checked, exactly as they were in training.</p>
+
+<h2>Exercises</h2>
+<p><b>Exercise 1.</b> Compute the magnitude of (6, 8) by hand, then check it with NumPy.</p>
+<details><summary>Answer</summary>
+<run>
+print(np.linalg.norm([6, 8]))
+</run>
+<p>By hand: 36 + 64 = 100, and the square root is 10.</p>
+</details>
+<p><b>Exercise 2.</b> Using the hand-picked weights, what price does <code>predict</code> give for a 100 m2, 2-bedroom, 5-year-old house?</p>
+<details><summary>Answer</summary>
+<run>
+print(predict([100, 2, 5], [3.0, 5.0, -1.0], 20.0))
+</run>
+<p>3 x 100 + 5 x 2 - 1 x 5 + 20 = 325.</p>
+</details>
+<p><b>Exercise 3.</b> Which house is closest to house 7 (the last one), measured in the raw features?</p>
+<details><summary>Answer</summary>
+<run>
+distances_to_last = [np.linalg.norm(house - X[7]) for house in X[:7]]
+print(np.round(distances_to_last, 1))
+print("Closest house:", int(np.argmin(distances_to_last)))
+</run>
+<p>House 3 is closest, at a distance of 5.4. The position of the smallest value comes from <code>argmin</code>.</p>
+</details>
+
+<h2>Check Yourself</h2>
+<p><b>1.</b> In the house example, what are the features, the label and the model?</p>
+<details><summary>Answer</summary><p>Features: size, bedrooms and age. Label: the price. Model: a function that turns those three numbers into a predicted price using weights and an intercept.</p></details>
+<p><b>2.</b> What does the shape <code>(8, 3)</code> tell you?</p>
+<details><summary>Answer</summary><p>The array has 8 rows (examples) and 3 columns (features).</p></details>
+<p><b>3.</b> What is training?</p>
+<details><summary>Answer</summary><p>Searching for the parameters (weights and intercept) that make the model's predictions close to the labels.</p></details>
+<p><b>4.</b> How do you compute the magnitude of a vector?</p>
+<details><summary>Answer</summary><p>Square each entry, add the squares, and take the square root.</p></details>
+<p><b>5.</b> Why can the units of a feature change which houses look close together?</p>
+<details><summary>Answer</summary><p>Distance adds squared differences, so a feature with large numbers dominates it, and changing a feature's units changes how much it counts.</p></details>
+
+<h2>Summary</h2>
+<ul>
+<li>A supervised problem has features (the inputs), a label (the answer) and a model (a function with adjustable parameters).</li>
+<li>One example is a vector, a dataset is a matrix of rows with a matching array of labels, and <code>X.shape</code> reads (examples, features).</li>
+<li>Training searches for the weights and intercept that bring predictions close to the labels.</li>
+<li>A vector's magnitude is the square root of the sum of its squared entries, and the distance between two examples is the magnitude of their difference.</li>
+<li>Feature units change distances, and a model silently accepts features in the wrong order, so keep order and units fixed.</li>
+</ul>

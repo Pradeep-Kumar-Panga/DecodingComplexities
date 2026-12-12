@@ -1,0 +1,157 @@
+<!-- {"slug":"ai-vs-ml-vs-deep-learning","course":"machine-learning-a-to-z","date":"2026-12-07","labels":["Machine Learning","Artificial Intelligence"],"title":"AI vs ML vs Deep Learning","excerpt":"Tell artificial intelligence, machine learning and deep learning apart, and see each one run on a real problem."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Say how artificial intelligence, machine learning and deep learning nest inside each other.</li>
+<li>Tell whether a program is learned from data or built from hand-written rules or search.</li>
+<li>Recognise a deep network by its layers, and compare it with a simpler learned model on the same task.</li>
+</ul>
+
+<h2>Three Terms, One Nesting</h2>
+<p>People use "AI," "machine learning" and "deep learning" as if they were the same thing. They are three different sizes of the same idea, each one inside the next.</p>
+<ul>
+<li><b>Artificial intelligence (AI)</b> is any program that does something we would call intelligent when a person does it, such as playing a game, reading handwriting or answering a question. How the program works does not matter. It can be hand-written rules, a search, or something learned.</li>
+<li><b>Machine learning (ML)</b> is the part of AI where the program's behaviour is learned from examples instead of written by a person.</li>
+<li><b>Deep learning (DL)</b> is the part of machine learning that uses a <b>neural network</b> with several layers. A layer is a step that turns a list of numbers into another list of numbers, and "deep" just means there are more than one such step between the input and the answer.</li>
+</ul>
+<figure><img src="/images/courses/machine-learning-a-to-z/ai-vs-ml-vs-deep-learning-nesting.svg" alt="Three nested ovals. The largest is artificial intelligence, inside it machine learning, and inside that deep learning." width="495" height="314" loading="lazy"><figcaption>Deep learning sits inside machine learning, which sits inside AI.</figcaption></figure>
+<p>So every deep learning system is machine learning, and every machine learning system is AI, but not the other way round. The rest of this lesson runs one example of each, so you can see where the boundaries fall.</p>
+
+<h2>AI Without Learning: a Game Player</h2>
+<p>Can a program be intelligent without learning anything? Yes. Here is a tic-tac-toe player that never sees a single example game. It tries every possible continuation of the game and picks the move with the best guaranteed result. This search is called <b>minimax</b>: X picks the move that maximises the final score and O picks the one that minimises it, where +1 means X wins, 0 a draw and -1 O wins. The board is a string of nine characters, one per square.</p>
+<pre data-role="code" data-lang="python"><code>from functools import lru_cache
+
+LINES = [(0, 1, 2), (3, 4, 5), (6, 7, 8), (0, 3, 6), (1, 4, 7), (2, 5, 8), (0, 4, 8), (2, 4, 6)]
+
+def winner(board):
+    for a, b, c in LINES:
+        if board[a] != " " and board[a] == board[b] == board[c]:
+            return board[a]
+    return None
+
+@lru_cache(maxsize=None)
+def minimax(board, player):
+    won = winner(board)
+    if won:
+        return 1 if won == "X" else -1
+    if " " not in board:
+        return 0
+    other = "O" if player == "X" else "X"
+    values = [minimax(board[:i] + player + board[i + 1:], other) for i in range(9) if board[i] == " "]
+    return max(values) if player == "X" else min(values)
+
+print("Value of the empty board with X to move:", minimax(" " * 9, "X"))
+print("Different positions the search looked at:", minimax.cache_info().currsize)</code></pre>
+<pre data-role="output"><code>Value of the empty board with X to move: 0
+Different positions the search looked at: 5478</code></pre>
+<p>The decorator <code>@lru_cache</code> remembers the answer for each position so the search does not repeat itself. The value 0 says that with perfect play from both sides, tic-tac-toe is a draw. Nobody supplied that fact, and nobody trained anything: the program found it by search, from the rules of the game alone. This is AI, and it is not machine learning, because nothing here was learned from data. Much early AI was built this way, from rules and search.</p>
+
+<h2>Machine Learning: Learning From Examples</h2>
+<p>Search works for tic-tac-toe because the rules are known and the game is small. It does not work for reading handwriting, where nobody can write the rules for "what makes a 7." For that we use machine learning. We use scikit-learn's bundled <code>digits</code> dataset: 1,797 small images of handwritten digits, each 8 by 8 pixels, with pixel brightness from 0 (white) to 16 (black). Each image becomes a row of 64 numbers, and the label is the digit it shows.</p>
+<pre data-role="code" data-lang="python"><code>from sklearn.datasets import load_digits
+from sklearn.model_selection import train_test_split
+
+digits = load_digits()
+X, y = digits.data, digits.target
+print("Images:", X.shape[0], "| numbers per image:", X.shape[1])
+print("Pixel range:", X.min(), "to", X.max())
+
+# Keep 25% of the images aside to test on
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.25, random_state=0)
+print("Training images:", len(X_train), "| held-out test images:", len(X_test))</code></pre>
+<pre data-role="output"><code>Images: 1797 | numbers per image: 64
+Pixel range: 0.0 to 16.0
+Training images: 1347 | held-out test images: 450</code></pre>
+<p><code>train_test_split</code> shuffles the images and sets aside a quarter of them as held-out test data, the same idea as in the first lesson: the model is judged on images it never trained on. <code>random_state=0</code> fixes the shuffle so you get the same split every time. Now we train a logistic regression, which gives every pixel a weight for every digit:</p>
+<pre data-role="code" data-lang="python"><code>from sklearn.linear_model import LogisticRegression
+
+linear = LogisticRegression(max_iter=2000)
+linear.fit(X_train, y_train)
+
+print(f"Logistic regression, test accuracy: {linear.score(X_test, y_test):.3f}")
+print("Learned numbers (weights and intercepts):", linear.coef_.size + linear.intercept_.size)</code></pre>
+<pre data-role="output"><code>Logistic regression, test accuracy: 0.953
+Learned numbers (weights and intercepts): 650</code></pre>
+<p>Accuracy is the share of test images the model labels correctly. Nobody told the model what a 3 looks like. The 650 learned numbers, one weight per pixel per digit plus one intercept per digit, came from the 1,347 training images. This is machine learning, and also AI.</p>
+
+<h2>Deep Learning: a Network With Layers</h2>
+<p>Logistic regression looks at each pixel once and adds up the evidence. A deep network adds steps in between: the first layer builds simple patterns from pixels, the next layer builds patterns from those patterns, and the last layer turns them into a digit. Each layer is a set of weights, and the network learns all of them together. We use scikit-learn's <code>MLPClassifier</code> (a multi-layer perceptron, the basic kind of neural network) with two hidden layers of 64 and 32 units. A hidden layer is a layer between the input and the output.</p>
+<pre data-role="code" data-lang="python"><code>from sklearn.neural_network import MLPClassifier
+
+deep = MLPClassifier(hidden_layer_sizes=(64, 32), max_iter=1000, random_state=0)
+deep.fit(X_train, y_train)
+
+learned = sum(w.size for w in deep.coefs_) + sum(b.size for b in deep.intercepts_)
+print(f"Neural network, test accuracy: {deep.score(X_test, y_test):.3f}")
+print("Layer shapes (inputs x outputs):", [w.shape for w in deep.coefs_])
+print("Learned numbers:", learned)</code></pre>
+<pre data-role="output"><code>Neural network, test accuracy: 0.969
+Layer shapes (inputs x outputs): [(64, 64), (64, 32), (32, 10)]
+Learned numbers: 6570</code></pre>
+<p>The network is trained with the same two calls, <code>fit</code> and <code>score</code>, as the logistic regression. Deep learning is not a separate subject. It is machine learning with a bigger, layered model. Which one did better? On this one split of 450 test images the network scored a little higher, but a gap of this size is only a few images and could easily change with another split. What is clear is the cost: it learns about ten times as many numbers, and each one is harder to read than a pixel weight.</p>
+
+<h2>Where Each One Fits</h2>
+<p>Use this as a rough guide rather than a law:</p>
+<ul>
+<li><b>Rules or search</b> when the problem is small and exactly specified, like tic-tac-toe or "is the order above 100?".</li>
+<li><b>Classic machine learning</b> (linear models, trees and similar) when you have labelled examples and want a model that is quick to train and easy to inspect.</li>
+<li><b>Deep learning</b> when the data is images, audio or text, there is a lot of it, and the extra layers are worth their cost in data, computing and interpretability.</li>
+</ul>
+<p>Isn't deep learning simply better, then? Not automatically. On our digits it gained only a little, and a simple model can be the better choice on a small table of numbers.</p>
+
+<h2>In Production</h2>
+<p>A model always answers, even when it should not. Here is a completely blank image, which is not a digit at all:</p>
+<pre data-role="code" data-lang="python"><code>import numpy as np
+
+blank = np.zeros((1, 64))
+for name, model in [("Logistic regression", linear), ("Neural network", deep)]:
+    probabilities = model.predict_proba(blank)[0]
+    guess = probabilities.argmax()
+    print(f"{name}: predicts {guess} with probability {probabilities[guess]:.2f}")</code></pre>
+<pre data-role="output"><code>Logistic regression: predicts 8 with probability 0.11
+Neural network: predicts 5 with probability 0.16</code></pre>
+<p>Both models still name a digit, though with low probability (0.11 and 0.16). A low score helps here, but a probability only says how the model ranks the ten digits, not whether the input was a digit at all, so it cannot be the only safeguard. The tic-tac-toe player cannot make this mistake, because it only accepts a legal board. When a learned model is deployed, someone has to check the inputs before they reach it, and a later lesson covers how.</p>
+
+<h2>Exercises</h2>
+<p><b>Exercise 1.</b> Train a neural network with a single hidden layer of 32 units on the same data. How many numbers does it learn, and what is its test accuracy?</p>
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>shallow = MLPClassifier(hidden_layer_sizes=(32,), max_iter=1000, random_state=0)
+shallow.fit(X_train, y_train)
+count = sum(w.size for w in shallow.coefs_) + sum(b.size for b in shallow.intercepts_)
+print("Learned numbers:", count)
+print(f"Test accuracy: {shallow.score(X_test, y_test):.3f}")</code></pre>
+<pre data-role="output"><code>Learned numbers: 2410
+Test accuracy: 0.958</code></pre>
+<p>It learns 2,410 numbers and scores 0.958 on the test images, between the logistic regression (0.953) and the two-hidden-layer network (0.969). A network with one hidden layer is the smallest "neural network." Whether it counts as deep is a matter of convention; the two-layer network above is the safer example.</p>
+</details>
+<p><b>Exercise 2.</b> Train the logistic regression on only the first 100 training images. How does test accuracy change?</p>
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>small = LogisticRegression(max_iter=2000)
+small.fit(X_train[:100], y_train[:100])
+print(f"Test accuracy with 100 training images: {small.score(X_test, y_test):.3f}")</code></pre>
+<pre data-role="output"><code>Test accuracy with 100 training images: 0.907</code></pre>
+<p>Accuracy drops from 0.953 to 0.907, so fewer examples give a worse model. A learned program is only as good as the data it learned from.</p>
+</details>
+<p><b>Exercise 3.</b> Is the tic-tac-toe player machine learning? Give one reason.</p>
+<details><summary>Answer</summary><p>No. It learned nothing from data: the search uses only the rules of the game, so it is AI but not machine learning.</p></details>
+
+<h2>Check Yourself</h2>
+<p><b>1.</b> How do AI, machine learning and deep learning nest?</p>
+<details><summary>Answer</summary><p>Deep learning is a part of machine learning, and machine learning is a part of AI.</p></details>
+<p><b>2.</b> Name one AI program that is not machine learning.</p>
+<details><summary>Answer</summary><p>The tic-tac-toe player: it uses search and the game rules, with no learning from examples.</p></details>
+<p><b>3.</b> What makes a neural network "deep"?</p>
+<details><summary>Answer</summary><p>It has more than one hidden layer, so patterns are built from patterns instead of from raw inputs alone.</p></details>
+<p><b>4.</b> Do deep models always beat simpler learned models?</p>
+<details><summary>Answer</summary><p>No. On our digits the network gained only a little, and it costs more data, computing and interpretability.</p></details>
+
+<h2>Get the Code</h2>
+<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/MLSeries/AIVsMLVsDeepLearning/notebook/AIVsMLVsDeepLearning.ipynb">AIVsMLVsDeepLearning.ipynb</a>.</p>
+<h2>Summary</h2>
+<ul>
+<li>AI is any program that behaves intelligently, machine learning is the part of AI that learns from examples, and deep learning is the part of machine learning that uses networks with several layers.</li>
+<li>Search and rules can be AI without any learning, as the tic-tac-toe player showed.</li>
+<li>A learned model and a deep network are trained with the same calls; the difference is the size and layering of the model.</li>
+<li>On our digits the two-hidden-layer network learned about ten times as many numbers as the logistic regression for a small gain.</li>
+<li>Learned models answer even when the input is meaningless, so inputs need checking in production.</li>
+</ul>
