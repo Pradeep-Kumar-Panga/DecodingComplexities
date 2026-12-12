@@ -1,0 +1,169 @@
+<!-- {"slug":"gradient-descent-and-the-learning-rate","course":"machine-learning-a-to-z","date":"2026-12-07","labels":["Machine Learning","Mathematics"],"title":"Gradient Descent and the Learning Rate","excerpt":"Train a model by repeated steps down the loss gradient, and see how the learning rate decides whether training converges or blows up."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Write the gradient descent update and run it in Python on a loss.</li>
+<li>Explain the learning rate and recognise a rate that is too small, workable or too large.</li>
+<li>Say why scaling the features makes gradient descent faster and steadier.</li>
+</ul>
+
+<h2>Walking Downhill</h2>
+<p>The gradient of a loss points uphill, so stepping against it lowers the loss. <b>Gradient descent</b> repeats that step many times. Each step, called an <b>iteration</b>, updates every parameter like this:</p>
+<p><code>parameter = parameter - learning_rate * gradient</code></p>
+<p>The <b>learning rate</b> is a number we choose, not one the model learns, that sets how big each step is. A parameter chosen by us before training, like this one, is called a <b>hyperparameter</b>. We start with the one-parameter house model <code>price = w * size</code> from <a href="/courses/machine-learning-a-to-z/loss-functions">Loss Functions</a>, whose loss is the mean squared error on eight made-up houses, and its slope formula from <a href="/courses/machine-learning-a-to-z/derivatives">Derivatives</a>:</p>
+<run>
+import numpy as np
+
+size = np.array([50, 65, 80, 95, 110, 120, 70, 100], dtype=float)
+price = np.array([150, 195, 245, 295, 325, 390, 205, 305], dtype=float)
+
+def loss(w):
+    return ((price - w * size) ** 2).mean()
+
+def slope(w):
+    return (-2 * size * (price - w * size)).mean()
+
+def descend(learning_rate, steps, w=0.0):
+    history = [w]
+    for _ in range(steps):
+        w = w - learning_rate * slope(w)
+        history.append(w)
+    return np.array(history)
+
+path = descend(learning_rate=1e-4, steps=50)
+print("First six values of w:", path[:6].round(3))
+print("Loss at those values:", [round(float(loss(w)), 1) for w in path[:6]])
+print("w after 50 steps:", round(path[-1], 4), "| loss:", round(loss(path[-1]), 2))
+</run>
+<p>Starting from <code>w = 0</code>, the first step jumps to 4.88, past the answer, then to 2.007, then back to 3.698, and so on: each step overshoots, but a little less each time, and the loss falls from 75,043.8 to about 97. After 50 steps <code>w</code> is 3.0716, the value that trying thousands of candidates and the slope calculation also gave. Notice that nothing here solved an equation. Repeating one small rule found the answer.</p>
+
+<h2>The Learning Rate</h2>
+<p>How should the learning rate be chosen? Try several values, each for 50 steps:</p>
+<run>
+for rate in [1e-6, 1e-5, 1e-4, 1.2e-4, 1.3e-4]:
+    final = descend(rate, 50)[-1]
+    print(f"learning rate {rate:<8}: w after 50 steps = {final:9.3f}, loss = {loss(final):14.1f}")
+</run>
+<p>A rate of 1e-6 is too small: after 50 steps <code>w</code> is only 1.69 and the loss is still above 15,000, so training would take far longer. Rates of 1e-5 and 1e-4 reach 3.07 in these 50 steps. A rate of 1.3e-4 is too large: <code>w</code> ends at -69.8 with a loss over 42 million, and each step moves farther from the answer instead of closer. There is a sharp line between the last two. For this loss, a step overshoots by a growing amount once the rate passes <code>1 / mean(size ** 2)</code>:</p>
+<run>
+limit = 1 / (size ** 2).mean()
+print("Largest stable learning rate:", round(limit, 7))
+for rate in [0.00012, 0.000125, 0.000127]:
+    print(f"rate {rate}: w after 50 steps = {descend(rate, 50)[-1]:.3f}")
+</run>
+<p>Rates just under the limit still converge in the end, but slowly, bouncing across the minimum: after 50 steps <code>w</code> is 3.049 at a rate of 0.00012 and still only 1.559 at 0.000125. Just over the limit the bounces grow instead of shrinking (-4.318 at 0.000127). The limit depends on the data: bigger numbers in the features mean a steeper loss and a smaller safe rate.</p>
+<plot name="learning-rates" alt="Loss on a log scale against step number for four learning rates. 1e-6 falls slowly, 1e-4 drops fast and flattens, 1.2e-4 falls more slowly, and 1.3e-4 climbs steadily." caption="The loss after each of 50 steps, on a log scale. Too small crawls, a good rate drops fast, just under the limit gets there more slowly, and just over it climbs without end.">
+import matplotlib.pyplot as plt
+
+# Loss at every step for four rates; a log scale fits both falling and exploding losses
+rates = [(1e-6, "1e-6: too small"), (1e-4, "1e-4: converges"),
+         (1.2e-4, "1.2e-4: slower, still converging"), (1.3e-4, "1.3e-4: too large, diverges")]
+fig, ax = plt.subplots()
+for rate, label in rates:
+    ax.plot([loss(w) for w in descend(rate, 50)], lw=2, label=label)
+ax.set_yscale("log")
+ax.set_xlabel("Step")
+ax.set_ylabel("Loss (log scale)")
+ax.legend(fontsize=9)
+</plot>
+
+<h2>Two Parameters and the Role of Scaling</h2>
+<p>Now the line <code>price = w * size + b</code>, with the two-parameter gradient from <a href="/courses/machine-learning-a-to-z/gradients">Gradients</a>. We stop when the gradient's length drops below a small tolerance, or after a maximum number of steps:</p>
+<run>
+def gradient(w, b, x):
+    r = price - (w * x + b)
+    return np.array([(-2 * x * r).mean(), (-2 * r).mean()])
+
+def descend2(x, learning_rate, max_steps, tolerance=1e-3):
+    params = np.zeros(2)
+    for step in range(max_steps):
+        g = gradient(params[0], params[1], x)
+        if np.linalg.norm(g) < tolerance:
+            return params, step
+        params = params - learning_rate * g
+    return params, max_steps
+
+params, steps = descend2(size, 1e-4, 10000)
+print(f"Raw sizes, rate 1e-4: w = {params[0]:.3f}, b = {params[1]:.3f} after {steps} steps")
+print("Best line (found by solving for it): w = 3.272, b = -18.498")
+
+with np.errstate(all="ignore"):
+    params, steps = descend2(size, 1.5e-4, 10000)
+print("Raw sizes, rate 1.5e-4:", params)
+</run>
+<p>After 10,000 steps the line is still wrong. The intercept barely moved: its gradient is small, so it creeps, while the rate for <code>w</code> cannot be raised without overshooting (a rate of 1.5e-4 sends both parameters to <code>nan</code>, "not a number," which is what overflow turns into). One rate cannot suit both parameters because the sizes are in the hundreds. Now scale the sizes to mean 0 and standard deviation 1, and then convert the result back to the original units:</p>
+<run>
+scaled = (size - size.mean()) / size.std()
+
+for rate in [0.1, 0.4]:
+    params, steps = descend2(scaled, rate, 10000)
+    print(f"Scaled sizes, rate {rate}: converged after {steps} steps")
+
+params, steps = descend2(scaled, 0.1, 10000)
+w = params[0] / size.std()
+b = params[1] - params[0] * size.mean() / size.std()
+print(f"Back in the original units: w = {w:.3f}, b = {b:.3f}")
+</run>
+<p>With scaled features the same procedure converges in 60 steps at a rate of 0.1 and in 9 steps at 0.4, and the answer, converted back, matches the best line, w = 3.272 and b = -18.498. Scaling made the loss equally steep in both directions, so one learning rate works for both parameters. This is why the next course module spends time on feature scaling.</p>
+
+<h2>In Production</h2>
+<p>With a learning rate that is too large, training does not stop with an error. It silently drifts to huge numbers. Here is the loss over the first ten steps of the 1-parameter model at a rate of 1e-3, and where <code>w</code> ends up:</p>
+<run>
+with np.errstate(all="ignore"):
+    bad = descend(1e-3, 10)
+    print("Loss at steps 0 to 5:", [f"{loss(w):.3g}" for w in bad[:6]])
+    final_bad = descend(1e-3, 2000)[-1]
+    print("w after 2000 steps:", final_bad)
+</run>
+<p>The loss grows at every step, which is the warning sign, and after 2,000 steps <code>w</code> is <code>nan</code>. A training loop should record the loss at every step and stop with a message when the loss rises over several steps in a row or becomes <code>nan</code>. A falling loss curve is the first thing to check when a model refuses to learn.</p>
+
+<h2>Exercises</h2>
+<p><b>Exercise 1.</b> Run the 1-parameter descent with a learning rate of 5e-5 for 50 steps. What is <code>w</code> at the end?</p>
+<details><summary>Answer</summary>
+<run>
+print(round(descend(5e-5, 50)[-1], 4))
+</run>
+<p>It is very close to 3.0716 and approaches it without overshooting, since 5e-5 is well below the limit of 1.26e-4.</p>
+</details>
+<p><b>Exercise 2.</b> Run the scaled 2-parameter descent with a rate of 1.1. What happens?</p>
+<details><summary>Answer</summary>
+<run>
+with np.errstate(all="ignore"):
+    params, steps = descend2(scaled, 1.1, 200)
+print("Parameters after 200 steps:", params)
+print("Steps used:", steps, "(200 means it never converged)")
+</run>
+<p>It does not converge: after 200 steps the parameters are around 10 to the power 17 or 18. The rate is too large even for scaled data, so scaling widens the usable range of rates but does not remove the limit.</p>
+</details>
+<p><b>Exercise 3.</b> With a rate of 1e-5, how many steps does the 1-parameter descent need before the absolute value of its slope drops below 1?</p>
+<details><summary>Answer</summary>
+<run>
+w = 0.0
+steps = 0
+while abs(slope(w)) >= 1:
+    w = w - 1e-5 * slope(w)
+    steps += 1
+print(steps, round(w, 4))
+</run>
+<p>The loop is the same update rule with a stopping test on the slope: it needs 63 steps, and ends at 3.0715. This is how real training decides it has converged.</p>
+</details>
+
+<h2>Check Yourself</h2>
+<p><b>1.</b> What is the gradient descent update?</p>
+<details><summary>Answer</summary><p>Subtract the learning rate times the gradient from each parameter, and repeat.</p></details>
+<p><b>2.</b> What is the learning rate, and who sets it?</p>
+<details><summary>Answer</summary><p>It is the step size of each update. It is a hyperparameter that we choose before training, not one the model learns.</p></details>
+<p><b>3.</b> What goes wrong if it is too small, and if it is too large?</p>
+<details><summary>Answer</summary><p>Too small: training is very slow. Too large: the steps overshoot and the loss grows instead of falling, possibly to <code>nan</code>.</p></details>
+<p><b>4.</b> Why does feature scaling help?</p>
+<details><summary>Answer</summary><p>It makes the loss similarly steep in every parameter direction, so one learning rate suits all parameters and training converges in far fewer steps.</p></details>
+<p><b>5.</b> How can you tell during training that the learning rate is too high?</p>
+<details><summary>Answer</summary><p>The recorded loss rises from step to step instead of falling.</p></details>
+
+<h2>Summary</h2>
+<ul>
+<li>Gradient descent repeats <code>parameter = parameter - learning_rate * gradient</code> until the gradient is near zero.</li>
+<li>For the 1-parameter house model it reached w = 3.0716 from a start at 0; rates of 1e-6 were too slow and 1.3e-4 diverged, with the limit at about 1.26e-4.</li>
+<li>With raw sizes the 2-parameter descent had not converged after 10,000 steps (w = 3.095, b = -2.178); with scaled sizes it converged in 60 steps and matched the best line.</li>
+<li>Too large a rate fails silently, so track the loss and stop when it rises or becomes nan.</li>
+</ul>

@@ -1,0 +1,190 @@
+<!-- {"slug":"solving-ax-equals-b","course":"machine-learning-a-to-z","date":"2026-12-07","labels":["Machine Learning","Mathematics"],"title":"Solving Ax = b","excerpt":"Write a system of linear equations as Ax = b and tell whether it has one solution, none or infinitely many."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Write a system of linear equations as the matrix equation Ax = b and solve it with NumPy.</li>
+<li>Use the determinant and the rank to tell whether a system has one solution, none or infinitely many.</li>
+<li>Explain why a fitting problem has more equations than unknowns, and why nearly dependent equations are dangerous.</li>
+</ul>
+
+<h2>A System of Equations as One Matrix Equation</h2>
+<p>A <b>linear equation</b> adds up unknowns multiplied by constants and sets the result equal to a number, such as <code>2x + y = 5</code>. A <b>system</b> is several such equations that must all hold at once. Take two:</p>
+<p><code>2x + y = 5</code> and <code>x - y = 1</code></p>
+<p>By hand, adding the two equations cancels y and gives 3x = 6, so x = 2, and then y = 5 - 4 = 1. The same system fits the compact form <b>Ax = b</b>. The matrix <code>A</code> holds the coefficients (one row per equation), the vector <code>x</code> holds the unknowns, and the vector <code>b</code> holds the right-hand sides. NumPy solves it with <code>np.linalg.solve</code>:</p>
+<run>
+import numpy as np
+
+A = np.array([[2.0, 1.0],
+              [1.0, -1.0]])
+b = np.array([5.0, 1.0])
+
+x = np.linalg.solve(A, b)
+print("Solution (x, y):", x)
+print("Check, A @ x:", A @ x, "| b:", b)
+</run>
+<p>The check multiplies <code>A</code> by the solution to confirm that it reproduces <code>b</code>. This is the basic pattern: build <code>A</code> and <code>b</code>, solve, and verify. But does every system have exactly one solution? No, and telling the cases apart matters, because machine learning problems fall in all of them.</p>
+
+<h2>Case 1: Exactly One Solution</h2>
+<p>The system above has one solution because its two equations point in different directions. A single number detects this for a square matrix: the <b>determinant</b>. For a 2 by 2 matrix with rows (a, b) and (c, d) it is <code>a * d - b * c</code>. Here that is 2 x (-1) - 1 x 1 = -3. When the determinant is not zero, the matrix is <b>invertible</b>: there is a matrix <code>A_inverse</code> that undoes <code>A</code>, and the unique solution is <code>x = A_inverse @ b</code>.</p>
+<run>
+print("Determinant:", round(np.linalg.det(A), 4))
+A_inverse = np.linalg.inv(A)
+print("A_inverse @ b:", (A_inverse @ b).round(6))
+print("Same as solve:", np.allclose(A_inverse @ b, x))
+</run>
+<p>If both work, which should we use? <code>np.linalg.solve</code>. It reaches the answer without forming the inverse, which is faster and more accurate, and the inverse is rarely needed on its own. Details of both are in the posts on the <a href="/2026/07/the-determinant.html">determinant</a> and the <a href="/2025/09/matrix-inverse.html">matrix inverse</a>.</p>
+
+<h2>Case 2: No Solution</h2>
+<p>Now change the system to <code>x + y = 2</code> and <code>2x + 2y = 5</code>. The second equation says the same combination equals 5 where the first says it equals 2 (doubled, 4). Both cannot hold. The left sides are multiples of each other, and the determinant is 1 x 2 - 1 x 2 = 0. NumPy refuses:</p>
+<run error="LinAlgError">
+A_none = np.array([[1.0, 1.0],
+                   [2.0, 2.0]])
+b_none = np.array([2.0, 5.0])
+np.linalg.solve(A_none, b_none)
+</run>
+<p>The error is NumPy's way of saying the matrix is <b>singular</b>: not invertible. A singular matrix does not always mean no solution, as the next case shows. To tell the cases apart we use the <b>rank</b>: the number of rows that are independent, meaning not obtainable by multiplying and adding the other rows. Compare the rank of <code>A</code> with the rank of <code>A</code> extended by the column <code>b</code>:</p>
+<run>
+def describe(A, b):
+    rank_A = np.linalg.matrix_rank(A)
+    rank_Ab = np.linalg.matrix_rank(np.column_stack([A, b]))
+    unknowns = A.shape[1]
+    if rank_A < rank_Ab:
+        verdict = "no solution"
+    elif rank_A == unknowns:
+        verdict = "exactly one solution"
+    else:
+        verdict = "infinitely many solutions"
+    print(f"rank(A) = {rank_A}, rank([A | b]) = {rank_Ab}, unknowns = {unknowns} -> {verdict}")
+
+describe(A, b)
+describe(A_none, b_none)
+</run>
+<p>The rule is: if adding <code>b</code> raises the rank, no combination of the columns reaches <code>b</code> and there is no solution. If the ranks are equal and equal to the number of unknowns, there is exactly one solution.</p>
+
+<h2>Case 3: Infinitely Many Solutions</h2>
+<p>Finally <code>x + y = 2</code> and <code>2x + 2y = 4</code>: the second equation is just the first doubled, so it adds no information. Any pair with x + y = 2 works.</p>
+<run>
+A_many = np.array([[1.0, 1.0],
+                   [2.0, 2.0]])
+b_many = np.array([2.0, 4.0])
+describe(A_many, b_many)
+
+for x_try in [(1.0, 1.0), (0.0, 2.0), (5.0, -3.0)]:
+    print(f"(x, y) = {x_try}: A @ (x, y) = {A_many @ np.array(x_try)}")
+</run>
+<p>Every one of these satisfies both equations. When the ranks are equal but smaller than the number of unknowns, a whole line of solutions exists. This is the situation we meet in machine learning when two features carry the same information, and it comes back in <a href="/courses/machine-learning-a-to-z/the-normal-equation">The Normal Equation</a>.</p>
+<p>Each equation in two unknowns is a line in the plane, and a solution is a point that lies on every line. That turns the three cases into three pictures:</p>
+<plot name="three-cases" alt="Three panels of two lines each. One solution: the lines cross at (2, 1). No solution: the lines are parallel. Infinitely many: the two lines lie on top of each other." caption="One solution: the lines cross at a single point. No solution: they are parallel and never meet. Infinitely many: they are the same line, so every point on it works.">
+import matplotlib.pyplot as plt
+
+# Each row a1*x + a2*y = b of a system is the line y = (b - a1*x) / a2
+def term(c, name):
+    return name if c == 1 else f"{c:g}{name}"
+
+def equation(row, value):
+    sign = "-" if row[1] < 0 else "+"
+    return f"{term(row[0], 'x')} {sign} {term(abs(row[1]), 'y')} = {value:g}"
+
+xs = np.array([-1.0, 4.0])
+cases = [("One solution", A, b), ("No solution", A_none, b_none), ("Infinitely many", A_many, b_many)]
+fig, axes = plt.subplots(1, 3, figsize=(9.0, 3.2), sharex=True, sharey=True)
+for ax, (title, M, rhs) in zip(axes, cases):
+    for row, value, colour, style in zip(M, rhs, ["#0a7ea8", "#f97316"], ["-", "--"]):
+        ax.plot(xs, (value - row[0] * xs) / row[1], color=colour, ls=style, lw=2.5, label=equation(row, value))
+    ax.set_title(title)
+    ax.set_xlabel("x")
+    ax.legend(fontsize=8.5, loc="upper right")
+axes[0].plot(x[0], x[1], "o", color="#0f172a", ms=7, zorder=3)
+axes[0].set_ylabel("y")
+ax.set_ylim(-2, 5)
+</plot>
+
+<h2>Why Machine Learning Is Usually Overdetermined</h2>
+<p>Linear regression is a system too. Each training house gives one equation: its features times the unknown weights, plus the intercept, equal its price. The unknowns are the weights and the intercept. With eight made-up houses there are 8 equations and 4 unknowns. A system with more equations than unknowns is <b>overdetermined</b>, and it usually has no exact solution, because the equations disagree slightly (real prices are noisy). Let us check:</p>
+<run>
+X = np.array([
+    [50, 1, 30], [65, 2, 20], [80, 2, 15], [95, 3, 10],
+    [110, 3, 25], [120, 4, 5], [70, 2, 40], [100, 3, 12],
+], dtype=float)
+price = np.array([150, 195, 245, 295, 325, 390, 205, 305], dtype=float)
+
+A_houses = np.column_stack([X, np.ones(len(X))])   # last column of ones is for the intercept
+describe(A_houses, price)
+</run>
+<p>The ranks differ, so there is no exact solution: no weights price all eight houses exactly. We then ask for the best compromise, the weights with the smallest squared error. NumPy's <code>np.linalg.lstsq</code> (least squares) finds them:</p>
+<run>
+weights, *_ = np.linalg.lstsq(A_houses, price, rcond=None)
+print("Best-fit weights (size, bedrooms, age, intercept):", weights.round(3))
+print("Largest error on a house:", np.abs(A_houses @ weights - price).max().round(2))
+</run>
+<p>The best fit leaves a small error on every house (the largest is 9.91), which is the realistic outcome. The formula behind <code>lstsq</code> is in <a href="/courses/machine-learning-a-to-z/the-normal-equation">The Normal Equation</a>.</p>
+<p>What if we used exactly 4 houses, giving 4 equations and 4 unknowns, and solved it exactly? The system is square, so <code>solve</code> returns weights that price those four houses perfectly. Is that good? Test it on the other four:</p>
+<run>
+first_four = slice(0, 4)
+exact = np.linalg.solve(A_houses[first_four], price[first_four])
+print("Exact weights from 4 houses:", exact.round(3))
+print("Errors on those 4 houses:", np.abs(A_houses[first_four] @ exact - price[first_four]).round(6))
+print("Errors on the other 4 houses:", np.abs(A_houses[4:] @ exact - price[4:]).round(1))
+</run>
+<p>A perfect fit on four houses becomes errors of 40, 8.3, 28.3 and 10.3 on the four others. The exact solution has matched the noise in those four prices (it even gives bedrooms a weight of 0), so a method that is "exact" is not automatically a good model.</p>
+
+<h2>In Production</h2>
+<p>A matrix that is nearly singular is dangerous, even if its determinant is not exactly 0. Suppose two features are almost the same, as when one is a rounded copy of another. A tiny change in <code>b</code>, like a rounding difference in a price, then changes the solution enormously:</p>
+<run>
+A_near = np.array([[1.0, 1.0],
+                   [1.0, 1.0000001]])
+b1 = np.array([2.0, 2.0000001])
+b2 = np.array([2.0, 2.0000002])   # b changes by one ten-millionth
+
+print("Solution for b1:", np.linalg.solve(A_near, b1).round(3))
+print("Solution for b2:", np.linalg.solve(A_near, b2).round(3))
+print("Condition number of A:", f"{np.linalg.cond(A_near):.2e}")
+</run>
+<p>A change of 0.0000001 in one number moved the answer from (1, 1) to (0, 2). The <b>condition number</b> measures this sensitivity: roughly, how much the solution can change relative to a change in <code>b</code>. A large value, here 4.00 x 10^7, is a warning. A later lesson returns to it, and a practical rule follows: do not trust weights from features that are almost copies of each other.</p>
+
+<h2>Exercises</h2>
+<p><b>Exercise 1.</b> Solve <code>x + 2y = 8</code> and <code>3x - y = 3</code> with NumPy, and verify the answer.</p>
+<details><summary>Answer</summary>
+<run>
+A1 = np.array([[1.0, 2.0], [3.0, -1.0]])
+b1_ex = np.array([8.0, 3.0])
+sol = np.linalg.solve(A1, b1_ex)
+print(sol, A1 @ sol)
+</run>
+<p>By hand: from the second equation y = 3x - 3, so x + 6x - 6 = 8, giving x = 2 and y = 3.</p>
+</details>
+<p><b>Exercise 2.</b> Use <code>describe</code> on <code>x + y = 1</code> with <code>x + y = 3</code> (two equations). What does it say?</p>
+<details><summary>Answer</summary>
+<run>
+describe(np.array([[1.0, 1.0], [1.0, 1.0]]), np.array([1.0, 3.0]))
+</run>
+<p>The left sides are identical but the right sides differ, so the equations contradict each other and there is no solution.</p>
+</details>
+<p><b>Exercise 3.</b> Compute the determinant of <code>[[3, 6], [1, 2]]</code> by hand and with NumPy. Is the matrix invertible?</p>
+<details><summary>Answer</summary>
+<run>
+print(round(np.linalg.det(np.array([[3.0, 6.0], [1.0, 2.0]])), 6))
+</run>
+<p>By hand: 3 x 2 - 6 x 1 = 0. The determinant is zero (the first row is three times the second), so the matrix is not invertible.</p>
+</details>
+
+<h2>Check Yourself</h2>
+<p><b>1.</b> What do A, x and b stand for in Ax = b?</p>
+<details><summary>Answer</summary><p>A is the matrix of coefficients, x the vector of unknowns, and b the vector of right-hand sides.</p></details>
+<p><b>2.</b> What are the three possible outcomes for a system?</p>
+<details><summary>Answer</summary><p>Exactly one solution, no solution, or infinitely many solutions.</p></details>
+<p><b>3.</b> What does a non-zero determinant tell you?</p>
+<details><summary>Answer</summary><p>The square matrix is invertible, so the system has exactly one solution.</p></details>
+<p><b>4.</b> Why does regression usually have no exact solution?</p>
+<details><summary>Answer</summary><p>There are more equations (examples) than unknowns (weights) and the data is noisy, so the equations cannot all hold; we look for the best compromise instead.</p></details>
+<p><b>5.</b> Why is a nearly singular matrix a problem?</p>
+<details><summary>Answer</summary><p>A tiny change in b can change the solution enormously, so the weights cannot be trusted.</p></details>
+
+<h2>Summary</h2>
+<ul>
+<li>A system of linear equations is written Ax = b, and <code>np.linalg.solve(A, b)</code> solves it when there is one solution.</li>
+<li>A non-zero determinant means a square matrix is invertible and the solution is unique; comparing the rank of A with the rank of A extended by b separates the three cases.</li>
+<li>No solution: the ranks differ. Infinitely many: the ranks are equal but smaller than the number of unknowns.</li>
+<li>Regression is overdetermined (8 equations, 4 unknowns for our houses), so it has no exact solution and we use least squares; exactly solving 4 houses gave errors on the other 4.</li>
+<li>Nearly dependent columns make the solution unstable, and the condition number (4.00 x 10^7 in our example) flags it.</li>
+</ul>

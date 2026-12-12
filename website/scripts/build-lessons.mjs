@@ -16,7 +16,8 @@ const GITHUB = "https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob
 
 const escapeHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const attr = (attrs, name) => attrs.match(new RegExp(`${name}="([^"]*)"`))?.[1];
-const TOKEN = /<run([^>]*)>\n?([\s\S]*?)<\/run>|<writefile name="([^"]+)"([^>]*)>\n?([\s\S]*?)<\/writefile>/g;
+const TOKEN = /<run([^>]*)>\n?([\s\S]*?)<\/run>|<writefile name="([^"]+)"([^>]*)>\n?([\s\S]*?)<\/writefile>|<plot([^>]*)>\n?([\s\S]*?)<\/plot>/g;
+const escapeAttr = (s) => escapeHtml(s).replace(/"/g, "&quot;");
 
 function build(courseDir, folder) {
   const lessonsDir = path.join(repo, courseDir);
@@ -28,8 +29,20 @@ function build(courseDir, folder) {
   const meta = JSON.parse(src.match(/^<!--\s*([\s\S]*?)\s*-->/)[1]);
   const body = src.replace(/^<!--[\s\S]*?-->\s*/, "");
 
-  // <run> executes code; <writefile name="x"> creates a file the later blocks can use
+  // <run> executes code; <writefile name="x"> creates a file the later blocks can use;
+  // <plot name="x" alt="..." caption="..."> runs matplotlib code and shows only the figure
   const blocks = [...body.matchAll(TOKEN)].map((m) => {
+    if (m[7] !== undefined) {
+      const name = attr(m[6], "name");
+      const alt = attr(m[6], "alt");
+      if (!name || !alt) throw new Error(`${folder}: <plot> needs name and alt attributes`);
+      const src = `/images/courses/${meta.course}/${meta.slug}-${name}.svg`;
+      return {
+        code: m[7].replace(/\s+$/, ""),
+        figure: path.join(root, "public", src),
+        plot: { src, alt, caption: attr(m[6], "caption") },
+      };
+    }
     if (m[3]) {
       const content = m[5].replace(/\s+$/, "") + "\n";
       return {
@@ -45,22 +58,32 @@ function build(courseDir, folder) {
   });
 
   let outputs = [];
+  let figures = {};
   if (blocks.length) {
+    for (const b of blocks) if (b.figure) mkdirSync(path.dirname(b.figure), { recursive: true });
     const result = spawnSync(python, [path.join(root, "scripts/lessons/runner.py")], {
       input: JSON.stringify(blocks),
       encoding: "utf8",
+      env: { ...process.env, MPLBACKEND: "Agg" },
     });
     if (result.status !== 0) {
       console.error(`FAILED ${folder}\n${result.stderr}`);
       process.exitCode = 1;
       return null;
     }
-    outputs = JSON.parse(result.stdout);
+    ({ outputs, figures } = JSON.parse(result.stdout));
   }
 
   let i = 0;
   let html = body.replace(TOKEN, () => {
     const k = i++;
+    if (blocks[k].plot) {
+      const { src, alt, caption } = blocks[k].plot;
+      // matplotlib sizes SVGs in points; 1pt = 4/3 px
+      const size = (dim) => Math.round(parseFloat(figures[k].match(new RegExp(`<svg[^>]*\\s${dim}="([\\d.]+)pt"`))[1]) * 4 / 3);
+      const img = `<img src="${src}" alt="${escapeAttr(alt)}" width="${size("width")}" height="${size("height")}" loading="lazy">`;
+      return `<figure>${img}${caption ? `<figcaption>${caption}</figcaption>` : ""}</figure>`;
+    }
     if (blocks[k].file) {
       const { name, lang, content } = blocks[k].file;
       return `<p><b>${name}</b></p>\n<pre data-role="code" data-lang="${lang}"><code>${escapeHtml(content.replace(/\s+$/, ""))}</code></pre>`;
@@ -84,21 +107,29 @@ function build(courseDir, folder) {
   // Notebook: one markdown cell per heading, one code cell per run block
   const cells = [];
   let n = 0;
-  const parts = body.split(/(<h2>[\s\S]*?<\/h2>|<run[\s\S]*?<\/run>|<writefile[\s\S]*?<\/writefile>)/g).filter(Boolean);
+  const parts = body.split(/(<h2>[\s\S]*?<\/h2>|<run[\s\S]*?<\/run>|<writefile[\s\S]*?<\/writefile>|<plot[\s\S]*?<\/plot>)/g).filter(Boolean);
   for (const part of parts) {
     if (part.startsWith("<h2>")) {
       cells.push({ cell_type: "markdown", metadata: {}, source: [`## ${part.replace(/<[^>]+>/g, "")}`] });
-    } else if (part.startsWith("<run") || part.startsWith("<writefile")) {
+    } else if (part.startsWith("<run") || part.startsWith("<writefile") || part.startsWith("<plot")) {
       const k = n++;
       const file = blocks[k].file;
       const out = file ? `Writing ${file.name}\n` : outputs[k];
       const code = file ? `%%writefile ${file.name}\n${file.content.replace(/\s+$/, "")}` : blocks[k].code;
+      const cellOutputs = out ? [{ output_type: "stream", name: "stdout", text: out.split(/(?<=\n)/) }] : [];
+      if (figures[k]) {
+        cellOutputs.push({
+          output_type: "display_data",
+          data: { "image/svg+xml": figures[k].split(/(?<=\n)/), "text/plain": ["<Figure>"] },
+          metadata: {},
+        });
+      }
       cells.push({
         cell_type: "code",
         execution_count: k + 1,
         metadata: {},
         source: code.split("\n").map((l, idx, a) => (idx < a.length - 1 ? `${l}\n` : l)),
-        outputs: out ? [{ output_type: "stream", name: "stdout", text: out.split(/(?<=\n)/) }] : [],
+        outputs: cellOutputs,
       });
     }
   }
@@ -112,7 +143,7 @@ function build(courseDir, folder) {
       nbformat_minor: 5,
     }, null, 1),
   );
-  return { folder, blocks: blocks.length, words: body.replace(TOKEN, "").replace(/<[^>]+>/g, " ").split(/\s+/).filter(Boolean).length };
+  return { folder, blocks: blocks.length, figures: Object.keys(figures).length, words: body.replace(TOKEN, "").replace(/<[^>]+>/g, " ").split(/\s+/).filter(Boolean).length };
 }
 
 const only = process.argv[2];
@@ -125,7 +156,7 @@ for (const courseDir of courseDirs) {
     const r = build(courseDir, folder);
     if (r) {
       found = true;
-      console.log(`${r.folder}: ${r.blocks} runnable blocks, ~${r.words} words of prose`);
+      console.log(`${r.folder}: ${r.blocks} runnable blocks${r.figures ? ` (${r.figures} figures)` : ""}, ~${r.words} words of prose`);
     }
   }
 }

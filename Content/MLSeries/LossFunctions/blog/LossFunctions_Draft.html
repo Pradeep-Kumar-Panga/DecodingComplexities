@@ -1,0 +1,164 @@
+<!-- {"slug":"loss-functions","course":"machine-learning-a-to-z","date":"2026-12-07","labels":["Machine Learning","Mathematics"],"title":"Loss Functions","excerpt":"Turn a model's errors into a single number with a loss function, and compare the L1, L2 and L-infinity norms that define it."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Explain what a loss function is and why training is a search for the parameters with the lowest loss.</li>
+<li>Compute the L1, L2 and L-infinity norms of a vector, by hand and with NumPy.</li>
+<li>Say how the choice of loss changes which model wins, and how one bad data point can pull a fit.</li>
+</ul>
+
+<h2>Measuring How Wrong a Model Is</h2>
+<p>A model makes a prediction for each example, and each prediction is off by some amount. To train a model we need a single number that says how wrong it is overall, so that "better" has a meaning: a lower number. That number is the <b>loss</b>, and the function that computes it is the <b>loss function</b> (sometimes called the cost function or objective). Training means searching for the parameters that make the loss as small as possible.</p>
+<p>The error on one example is its <b>residual</b>: the actual label minus the prediction. We continue with the house prices from <a href="/courses/machine-learning-a-to-z/features-labels-and-the-model">Features, Labels and the Model</a>, now using only the size of each house and a very simple model: the price in thousands is 3 times the size in square metres. The eight houses were made up for this lesson.</p>
+<pre data-role="code" data-lang="python"><code>import numpy as np
+
+size = np.array([50, 65, 80, 95, 110, 120, 70, 100], dtype=float)
+price = np.array([150, 195, 245, 295, 325, 390, 205, 305], dtype=float)
+
+prediction = 3 * size
+residual = price - prediction
+print("Predictions:", prediction)
+print("Residuals:  ", residual)</code></pre>
+<pre data-role="output"><code>Predictions: [150. 195. 240. 285. 330. 360. 210. 300.]
+Residuals:   [ 0.  0.  5. 10. -5. 30. -5.  5.]</code></pre>
+<figure><img src="/images/courses/machine-learning-a-to-z/loss-functions-residuals.svg" alt="Scatter plot of the eight houses, price against size, with the line price = 3 times size. Orange vertical segments join each house to the line." width="553" height="361" loading="lazy"><figcaption>Each orange gap is one residual: the actual price minus the model's prediction. Two houses sit exactly on the line, and the largest gap (30) is the 120 square metre house.</figcaption></figure>
+<p>We now have eight numbers, one per house, and need one number for the whole model. Why not just add the residuals? Because positive and negative errors cancel: a model that is 10 too high on one house and 10 too low on another would score zero.</p>
+<pre data-role="code" data-lang="python"><code>print("Sum of the residuals [10, -10]:", np.sum([10, -10]))</code></pre>
+<pre data-role="output"><code>Sum of the residuals [10, -10]: 0</code></pre>
+<p>A model that is wrong in both directions looks perfect. So we combine the residuals in a way that cannot cancel, and the standard tool for that is the norm.</p>
+
+<h2>Norms: Three Ways to Measure a Vector</h2>
+<p>A <b>norm</b> turns a vector into one non-negative number that measures its size. The three most used norms are all built from the absolute value, which drops the minus sign (|-4| is 4).</p>
+<ul>
+<li>The <b>L1 norm</b> adds up the absolute values of the entries.</li>
+<li>The <b>L2 norm</b> squares the entries, adds them and takes the square root. It is the vector's ordinary length, the magnitude of a vector.</li>
+<li>The <b>L-infinity norm</b> is the largest absolute value among the entries.</li>
+</ul>
+<p>By hand, for the vector (3, -4, 0): L1 is 3 + 4 + 0 = 7. L2 is the square root of 9 + 16 + 0, which is 5. L-infinity is the largest of 3, 4 and 0, which is 4. NumPy computes the same with <code>np.linalg.norm</code>, where the second argument selects the norm:</p>
+<pre data-role="code" data-lang="python"><code>v = np.array([3.0, -4.0, 0.0])
+print("L1:", np.linalg.norm(v, 1))
+print("L2:", np.linalg.norm(v, 2))
+print("L-infinity:", np.linalg.norm(v, np.inf))</code></pre>
+<pre data-role="output"><code>L1: 7.0
+L2: 5.0
+L-infinity: 4.0</code></pre>
+<p>Now apply them to the residual vector of our house model:</p>
+<pre data-role="code" data-lang="python"><code>print("L1 of the residuals:", np.linalg.norm(residual, 1))
+print("L2 of the residuals:", round(np.linalg.norm(residual, 2), 2))
+print("L-infinity of the residuals:", np.linalg.norm(residual, np.inf))
+
+share = residual ** 2 / (residual ** 2).sum()
+print("Share of the squared error from each house:", share.round(2))</code></pre>
+<pre data-role="output"><code>L1 of the residuals: 60.0
+L2 of the residuals: 33.17
+L-infinity of the residuals: 30.0
+Share of the squared error from each house: [0.   0.   0.02 0.09 0.02 0.82 0.02 0.02]</code></pre>
+<p>Each norm answers a different question. L1 says how much error there is in total, L-infinity says how bad the worst error is, and L2 sits between them. In L2 the single worst house, with a residual of 30, supplies 82% of the squared error, because squaring makes big mistakes count much more than small ones.</p>
+
+<h2>Common Loss Functions</h2>
+<p>Two losses are built directly from these norms, and both average over the examples so that the loss does not grow just because the dataset does:</p>
+<ul>
+<li><b>Mean absolute error (MAE)</b> is the L1 norm of the residuals divided by the number of examples.</li>
+<li><b>Mean squared error (MSE)</b> is the square of the L2 norm divided by the number of examples. It is the most common loss for predicting numbers.</li>
+</ul>
+<pre data-role="code" data-lang="python"><code>mae = np.abs(residual).mean()
+mse = (residual ** 2).mean()
+print("MAE:", mae)
+print("MSE:", mse)</code></pre>
+<pre data-role="output"><code>MAE: 7.5
+MSE: 137.5</code></pre>
+<p>The choice matters because it decides which model wins. Take two models with eight residuals each: model A is off by 4 on every house, and model B is perfect on seven houses and off by 20 on the last one.</p>
+<pre data-role="code" data-lang="python"><code>model_a = np.full(8, 4.0)
+model_b = np.array([0, 0, 0, 0, 0, 0, 0, 20.0])
+
+for name, norm in [("L1", 1), ("L2", 2), ("L-infinity", np.inf)]:
+    a, b = np.linalg.norm(model_a, norm), np.linalg.norm(model_b, norm)
+    winner = "A" if a &lt; b else "B"
+    print(f"{name:&lt;11} A: {a:5.1f}   B: {b:5.1f}   lower loss: model {winner}")</code></pre>
+<pre data-role="output"><code>L1          A:  32.0   B:  20.0   lower loss: model B
+L2          A:  11.3   B:  20.0   lower loss: model A
+L-infinity  A:   4.0   B:  20.0   lower loss: model A</code></pre>
+<p>Under L1 model B wins, since 20 in total is less than 32. Under L2 and L-infinity model A wins, because they punish the single large error harder. Neither is "correct." Pick the loss that matches what a mistake costs you: if one large miss is much worse than many small ones, squared error fits.</p>
+
+<h2>Training as a Search</h2>
+<p>Now that loss is a number, the loss depends on the parameters. Our model has one parameter, the multiplier <code>w</code> in <code>price = w * size</code>. We can try many values of <code>w</code>, compute the loss for each, and keep the best one:</p>
+<pre data-role="code" data-lang="python"><code>weights = np.linspace(1, 5, 4001)   # candidates for w, 0.001 apart
+
+def mse_at(w, sizes, prices):
+    return ((prices - w * sizes) ** 2).mean()
+
+for w in [2.0, 2.5, 3.0, 3.5, 4.0]:
+    print(f"w = {w}: MSE = {mse_at(w, size, price):.1f}")
+
+best = weights[np.argmin([mse_at(w, size, price) for w in weights])]
+print("Best w by MSE:", round(best, 3))</code></pre>
+<pre data-role="output"><code>w = 2.0: MSE = 9218.8
+w = 2.5: MSE = 2692.2
+w = 3.0: MSE = 137.5
+w = 3.5: MSE = 1554.7
+w = 4.0: MSE = 6943.8
+Best w by MSE: 3.072</code></pre>
+<p>The loss is high for bad values of <code>w</code>, drops to a minimum near 3, and rises again. Finding the lowest point is exactly what training does. Trying thousands of values works for one parameter, but a real model has many, so later lessons replace the search with calculus: the slope of the loss says which direction to move.</p>
+
+<h2>In Production</h2>
+<p>Live data contains mistakes: a typo, a broken sensor, a price entered in the wrong units. Suppose a ninth record arrives claiming that a 100 m2 house sold for 600 thousand. Watch what each loss does with it:</p>
+<pre data-role="code" data-lang="python"><code>def best_w(sizes, prices, loss):
+    return weights[np.argmin([loss(prices - w * sizes) for w in weights])]
+
+mse_loss = lambda r: (r ** 2).mean()
+mae_loss = lambda r: np.abs(r).mean()
+
+size_bad = np.append(size, 100.0)
+price_bad = np.append(price, 600.0)
+
+print("Clean data:   best w by MSE =", round(best_w(size, price, mse_loss), 3), "| by MAE =", round(best_w(size, price, mae_loss), 3))
+print("With the typo: best w by MSE =", round(best_w(size_bad, price_bad, mse_loss), 3), "| by MAE =", round(best_w(size_bad, price_bad, mae_loss), 3))</code></pre>
+<pre data-role="output"><code>Clean data:   best w by MSE = 3.072 | by MAE = 3.05
+With the typo: best w by MSE = 3.47 | by MAE = 3.05</code></pre>
+<p>The one bad record moves the squared-error fit from 3.072 to 3.47, a shift of about 0.4 in a parameter near 3, while the absolute-error fit stays at 3.05. Squared error is more sensitive to outliers because it squares the huge residual. That is not always a reason to avoid it, but it is a reason to check your data before training and to know that the loss decides how much a single bad row can matter.</p>
+
+<h2>Exercises</h2>
+<p><b>Exercise 1.</b> Find the L1, L2 and L-infinity norms of (1, -2, 2) by hand, then check with NumPy.</p>
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>w = np.array([1.0, -2.0, 2.0])
+print(np.linalg.norm(w, 1), np.linalg.norm(w, 2), np.linalg.norm(w, np.inf))</code></pre>
+<pre data-role="output"><code>5.0 3.0 2.0</code></pre>
+<p>By hand: L1 is 1 + 2 + 2 = 5, L2 is the square root of 1 + 4 + 4 = 9, which is 3, and L-infinity is 2.</p>
+</details>
+<p><b>Exercise 2.</b> Compute the MSE of the house model at <code>w = 3.072</code>, the best value found above. Is it lower than at <code>w = 3</code>?</p>
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>print("w = 3.0:  ", round(mse_at(3.0, size, price), 2))
+print("w = 3.072:", round(mse_at(3.072, size, price), 2))</code></pre>
+<pre data-role="output"><code>w = 3.0:   137.5
+w = 3.072: 96.78</code></pre>
+<p>Yes, the loss at 3.072 is lower than at 3.0 (96.78 against 137.5), which is why the search picked it.</p>
+</details>
+<p><b>Exercise 3.</b> Add one house with size 90 and price 270 (exactly 3 times its size). Does the best <code>w</code> by MSE move toward 3 or away from it?</p>
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>size_new = np.append(size, 90.0)
+price_new = np.append(price, 270.0)
+print("Best w by MSE:", round(best_w(size_new, price_new, mse_loss), 3))</code></pre>
+<pre data-role="output"><code>Best w by MSE: 3.064</code></pre>
+<p>The new house has a zero residual at <code>w = 3</code>, so it adds no error there, and the best <code>w</code> moves a little toward 3 (from 3.072 to 3.064).</p>
+</details>
+
+<h2>Check Yourself</h2>
+<p><b>1.</b> What is a loss function for?</p>
+<details><summary>Answer</summary><p>It scores how wrong a model is as a single number, so that training can search for the parameters that make it smallest.</p></details>
+<p><b>2.</b> Why not just add the residuals?</p>
+<details><summary>Answer</summary><p>Positive and negative errors cancel, so a model that is wrong in both directions could score zero.</p></details>
+<p><b>3.</b> What do the L1, L2 and L-infinity norms compute?</p>
+<details><summary>Answer</summary><p>L1 adds the absolute values, L2 is the square root of the sum of squares, and L-infinity is the largest absolute value.</p></details>
+<p><b>4.</b> Why does mean squared error react more strongly to outliers than mean absolute error?</p>
+<details><summary>Answer</summary><p>Squaring makes a large residual count much more, so a single extreme point can dominate the loss and pull the fit.</p></details>
+
+<h2>Get the Code</h2>
+<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/MLSeries/LossFunctions/notebook/LossFunctions.ipynb">LossFunctions.ipynb</a>.</p>
+<h2>Summary</h2>
+<ul>
+<li>A loss function turns a model's errors into one number, and training searches for the parameters that make it smallest.</li>
+<li>Residuals are actual minus predicted; they must be combined in a way that cannot cancel, which is what a norm does.</li>
+<li>The L1 norm adds absolute values, the L2 norm is the vector's length, and the L-infinity norm is the largest absolute value.</li>
+<li>MAE averages the L1 norm and MSE averages the squared L2 norm; the choice decides which model wins, as models A and B showed.</li>
+<li>One bad record moved the best <code>w</code> under MSE from 3.072 to 3.47 but left the MAE fit at 3.05.</li>
+</ul>

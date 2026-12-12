@@ -1,0 +1,268 @@
+<!-- {"slug":"what-is-machine-learning","course":"machine-learning-a-to-z","date":"2026-12-06","labels":["Machine Learning"],"title":"What is Machine Learning","excerpt":"Explain what machine learning is, how it differs from rule-based programming, and train a small spam filter that learns from examples."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Define machine learning and say how it differs from writing rules by hand.</li>
+<li>Name the parts of a learning problem: examples, labels, a model and training.</li>
+<li>Explain why a model is judged on data it has never seen, and when not to use machine learning at all.</li>
+</ul>
+<p>This course assumes you know basic Python (variables, loops, functions and lists). If you are new to Python, work through the <a href="/courses/python-for-beginners">Python for Beginners</a> course first. Libraries such as scikit-learn are explained the first time they appear. The code blocks run in order and share variables, so run them top to bottom in one notebook or session (a Python environment with scikit-learn installed).</p>
+
+<h2>What Machine Learning Is</h2>
+<p><b>Machine learning is a way to build programs that find patterns in examples and then use those patterns on data they have never seen.</b> Instead of a person writing every rule, we show the computer examples together with the right answers and let it work out the rules.</p>
+<p>You will also hear the terms AI and deep learning used for the same thing. They are not the same: machine learning is one part of artificial intelligence (AI), and deep learning is one part of machine learning. Each gets its own lesson; for now, just remember that machine learning sits inside AI, and deep learning sits inside machine learning.</p>
+
+<h2>How People Learn From Examples</h2>
+<p>Think about how you learned to recognise a cat. Nobody handed you a rulebook. You saw cats in books, on the street and in videos, and each time someone told you "that is a cat." After enough examples you could spot a cat you had never seen before. Machine learning follows the same idea: many examples, each with its answer, and a pattern that carries over to new cases.</p>
+
+<h2>Two Ways to Build a Program</h2>
+<p>In regular programming a developer writes the rules, the program applies them to the data, and out come answers: <b>rules + data gives answers</b>. In machine learning the direction flips: <b>data + answers gives rules</b>.</p>
+<plot name="two-ways" alt="Two rows of boxes. Regular programming: Rules plus Data go into a Program, which gives Answers. Machine learning: Data plus Answers go into Training, which gives Rules." caption="The same three things in both rows. In regular programming the rules go in; in machine learning they come out.">
+import matplotlib.pyplot as plt
+
+# Each kind of box keeps its colour in both rows, so the swap is visible
+colours = {"Rules": "#fed7aa", "Data": "#e2e8f0", "Answers": "#bae6fd"}
+
+def box(ax, x, y, text, colour):
+    ax.text(x, y, text, ha="center", va="center", fontsize=12,
+            bbox=dict(boxstyle="round,pad=0.5", facecolor=colour, edgecolor="#64748b"))
+
+def arrow(ax, x_from, x_to, y):
+    ax.annotate("", xy=(x_to, y), xytext=(x_from, y),
+                arrowprops=dict(arrowstyle="->", color="#334155", lw=1.5))
+
+fig, ax = plt.subplots(figsize=(7.5, 3.2))
+for y, title, inputs, process, output in [
+    (0.70, "Regular programming", ("Rules", "Data"), "Program", "Answers"),
+    (0.20, "Machine learning", ("Data", "Answers"), "Training", "Rules"),
+]:
+    ax.text(0.0, y + 0.2, title, fontsize=12, fontweight="bold", color="#0f172a")
+    box(ax, 0.07, y, inputs[0], colours[inputs[0]])
+    ax.text(0.175, y, "+", ha="center", va="center", fontsize=14)
+    box(ax, 0.28, y, inputs[1], colours[inputs[1]])
+    arrow(ax, 0.37, 0.48, y)
+    box(ax, 0.58, y, process, "#ffffff")
+    arrow(ax, 0.68, 0.80, y)
+    box(ax, 0.91, y, output, colours[output])
+ax.set_xlim(-0.02, 1.02)
+ax.set_ylim(0, 1)
+ax.axis("off")
+</plot>
+<p>We will use one running example, a spam filter that decides whether a message is spam. Here is the regular-programming version. The function lowercases the message (so "FREE" and "free" match) and checks whether a phrase appears in it:</p>
+<run>
+def is_spam(message):
+    text = message.lower()
+    if "free money" in text:
+        return True
+    return False
+
+print(is_spam("You won FREE MONEY"))
+print(is_spam("Fr3e m0ney, click now"))
+</run>
+<p>The rule did exactly what we told it to do, and it still missed the second message, because the sender changed two letters. Can't we just add more rules? You can, but every new rule covers one spelling or phrase, and the next section lists the deeper problems with writing rules by hand.</p>
+
+<h2>Where Rules Fall Short</h2>
+<p>Hand-written rules run into three separate problems.</p>
+<ul>
+<li><b>Rules are fixed.</b> They change only when a person writes a new one, so when the data changes (new spam wording), the rules fall behind until someone notices and edits them. A learned model will fall behind too, but it can catch up by training again on fresh examples, with no new rules written by hand.</li>
+<li><b>Language has endless variety.</b> "Claim your prize" and "you have been selected for a reward" mean nearly the same thing, and nobody can write a rule for every way to say it.</li>
+<li><b>Images have no obvious rules at all.</b> Try writing a rule that finds a cat in a photo: "if this pixel is brown and the one next to it is..." You would never finish.</li>
+</ul>
+
+<h2>Learning From Data: the Vocabulary</h2>
+<p>Four terms describe nearly every machine learning problem in this course, and a few more are defined as they come up:</p>
+<ul>
+<li>An <b>example</b> is one item of data, here one message.</li>
+<li>A <b>label</b> is the right answer attached to an example, here 1 for spam and 0 for not spam.</li>
+<li>A <b>model</b> is a program whose behaviour is set by the examples it is shown, rather than by rules we type.</li>
+<li><b>Training</b> (also called fitting) is the step where the model is adjusted to match the labelled examples.</li>
+</ul>
+<p>Here is a small dataset of labelled examples, written by hand for this lesson: 18 spam messages and 18 normal ones. A real filter needs many more messages, so a set this small only shows the idea.</p>
+<run>
+spam = [
+    "Free money, click now", "You won FREE MONEY today", "Claim your prize now, click here",
+    "Win cash now, click this link", "Congratulations, you won a prize, claim now",
+    "Click now to get free cash", "Urgent: claim your cash prize today", "Free gift card, click here now",
+    "You have won a free prize, click now", "Cheap loans approved, click now",
+    "Get rich fast, click this link", "Limited offer, claim your free gift now",
+    "Win a free phone, click here", "Earn cash fast, click now", "Your prize is waiting, claim it now",
+    "Free cash for you, click the link", "Act now, claim your reward", "Exclusive deal, click now to win",
+]
+ham = [
+    "Lunch at 1 pm tomorrow?", "Can you send me the report by Friday", "Meeting moved to 3 pm, see you there",
+    "Happy birthday, hope you have a great day", "Did you finish the homework", "Thanks for dinner last night",
+    "I will call you after the class", "Please review the document I shared", "Are we still on for the movie tonight",
+    "The train is late, I will be 10 minutes behind", "Mom asked if you are coming home this weekend",
+    "Can you pick up milk on the way back", "Here are the notes from today's lecture", "Let us study together tomorrow",
+    "The invoice for March is attached", "See you at the gym in the morning", "Your order has been delivered",
+    "Reminder: dentist appointment on Monday",
+]
+messages = spam + ham
+labels = [1] * len(spam) + [0] * len(ham)
+
+caught = sum(is_spam(m) for m in spam)
+print(f"Messages: {len(messages)} ({len(spam)} spam, {len(ham)} not spam)")
+print(f"The 'free money' rule catches {caught} of the {len(spam)} spam messages")
+</run>
+<p>The line <code>sum(is_spam(m) for m in spam)</code> runs the rule on every spam message and adds up the results, where each <code>True</code> counts as 1. The hand-written rule catches only the two messages that literally contain "free money." The other 16 spam messages slip past it.</p>
+
+<h2>Everything Becomes Numbers</h2>
+<p>A computer cannot read a sentence the way you do, so before anything can be learned every example is turned into numbers. The simplest way for text is to count words: list every distinct word in the dataset (the <b>vocabulary</b>), then describe each message by how many times it uses each word. The numbers that describe one example are called its <b>features</b>. scikit-learn's <code>CountVectorizer</code> does this counting:</p>
+<run>
+from sklearn.feature_extraction.text import CountVectorizer
+
+vectorizer = CountVectorizer()
+X = vectorizer.fit_transform(messages)
+vocabulary = vectorizer.get_feature_names_out()
+
+row = vectorizer.transform(["Fr3e m0ney, click now"]).toarray()[0]
+found = {word: int(count) for word, count in zip(vocabulary, row) if count}
+
+print(f"Distinct words in the dataset: {len(vocabulary)}")
+print(f"Numbers for 'Fr3e m0ney, click now': {found}")
+</run>
+<p><code>fit_transform</code> first learns the vocabulary from the messages and then converts them into counts, while <code>transform</code> converts new text using the vocabulary already learned. In the code, <code>zip</code> pairs each word with its count, the curly-brace line builds a dictionary of word and count for the words that appear (count not zero), and <code>.toarray()[0]</code> turns the result into a plain list of counts for that one message. Each message becomes a row of 118 counts, one per word in the vocabulary. Our tricky message has only two words the dataset knows, <code>click</code> and <code>now</code>. The words "fr3e" and "m0ney" never appeared in the dataset, so they are ignored. Images become numbers too, as grids of pixel brightness values, and a later lesson shows how.</p>
+
+<h2>Training a Model</h2>
+<p>Now we hand the numbers and the labels to a model. We use logistic regression, a simple model that gives each word a number called a <b>weight</b>: a positive weight pushes a message toward spam, a negative weight pushes it away. Training starts with arbitrary weights and nudges them, over and over, to reduce the number of messages the model gets wrong. Here are the words it found most useful:</p>
+<run>
+from sklearn.linear_model import LogisticRegression
+
+model = LogisticRegression(max_iter=1000)
+model.fit(X, labels)
+
+weights = model.coef_[0]
+order = weights.argsort()
+print("Most spam-like words:")
+for i in order[::-1][:6]:
+    print(f"  {vocabulary[i]:<8} {weights[i]:+.2f}")
+print("Most normal-looking words:")
+for i in order[:3]:
+    print(f"  {vocabulary[i]:<8} {weights[i]:+.2f}")
+</run>
+<p>Nobody wrote "click is suspicious." The model found it because <code>click</code> showed up again and again in the spam examples and never in the normal ones. These weights are the rules, discovered from data. (<code>max_iter=1000</code> lets the nudging run for up to 1000 rounds, <code>model.coef_</code> holds the learned weights, and <code>[::-1]</code> reverses the sorted order so the highest weights come first.) The negative weights for words like "the" and "are" are only a quirk of this tiny dataset, where those words happen to appear in the normal messages more than in the spam. Does that mean the model understands spam? No. It has only picked up which words tend to go with which label in these 36 messages, and that is all it knows.</p>
+
+<h2>Predicting on New Messages</h2>
+<p>A trained model turns a new message into a score between 0 and 1, where a score closer to 1 means the model is more confident the message is spam. We call anything above 0.5 spam. In the code, <code>predict_proba</code> returns a score for each of the two labels and <code>[0, 1]</code> picks the spam one, and the <code>:&lt;42</code> and <code>:.2f</code> parts are format specifiers that set column width and decimal places, as in the <a href="/courses/python-for-beginners/python-f-strings">f-strings lesson</a>. Our tricky message was never in the training data, so does the model catch it?</p>
+<run>
+def check(message):
+    p = model.predict_proba(vectorizer.transform([message]))[0, 1]
+    verdict = "spam" if p > 0.5 else "not spam"
+    print(f"{message:<42} {p:.2f}  {verdict}")
+
+check("Fr3e m0ney, click now")
+check("Free tickets to the game tonight")
+check("Can you bring the notes tomorrow")
+</run>
+<p>The reworded message is caught, not because the model decoded "fr3e" but because it contains <code>click</code> and <code>now</code>, which carry spam weight. Notice the second message: it contains "free," a spam word, and still scores low, because the rest of the message looks like the normal examples. The model weighs all the evidence instead of firing on one phrase. This is partly luck, though: it caught the first message through <code>click</code> and <code>now</code>, so a spammer who also drops those words would get through. The model does not handle misspellings in general.</p>
+
+<h2>Generalisation: the Goal Is New Data</h2>
+<p>One passing example proves little, so here is a fairer test. We keep 16 new messages (8 spam, 8 normal) as <b>held-out data</b>: examples set aside that the model never saw during training. We compare three programs: the rule, a deliberately simple "memoriser" that stores every training message with its label and answers "not spam" for anything it has not stored, and the trained model.</p>
+<run>
+test_spam = [
+    "Fr33 cash, click now", "Claim your free cash prize now", "Click this link to win a free phone",
+    "You won cash, claim it now", "Free gift for you, click here", "Win a prize now, click the link",
+    "Urgent: your reward is waiting, claim now", "Get cheap loans, click now",
+]
+test_ham = [
+    "Can you send me the notes tomorrow", "Lunch at 2 pm, see you there", "Happy birthday, have a great day",
+    "Free lunch at 1 pm in the cafeteria", "Your package has been delivered", "Please review the report by Friday",
+    "Are you coming to the lecture", "Thanks for the dinner last night",
+]
+test_messages = test_spam + test_ham
+test_labels = [1] * len(test_spam) + [0] * len(test_ham)
+
+remembered = dict(zip(messages, labels))
+rule_pred = [int(is_spam(m)) for m in test_messages]
+memory_pred = [remembered.get(m, 0) for m in test_messages]
+model_pred = list(model.predict(vectorizer.transform(test_messages)))
+
+def report(name, pred):
+    right = sum(p == t for p, t in zip(pred, test_labels))
+    spam_caught = sum(pred[: len(test_spam)])
+    print(f"{name:<10} correct {right}/{len(test_labels)}, spam caught {spam_caught}/{len(test_spam)}")
+
+report("Rule", rule_pred)
+report("Memoriser", memory_pred)
+report("Model", model_pred)
+
+seen_right = sum(remembered[m] == y for m, y in zip(messages, labels))
+print(f"Memoriser on its own training messages: {seen_right}/{len(messages)} correct")
+</run>
+<p>The rule and the memoriser both score 8/16 because both answer "not spam" for anything they do not recognise, which gets all 8 normal messages right and all 8 spam messages wrong. The memoriser gets every one of its 36 training messages right and still catches none of the new spam, which is true by construction, but it shows the point. That is the goal of machine learning in one picture: <b>the point is not to remember the examples, it is to do well on new ones.</b> This ability is called <b>generalisation</b>. Be careful with the model's 16 out of 16, though. The test messages were written alongside the training set and resemble its spam, so the score is flattering. A real evaluation needs held-out data you did not write with the training set in mind, and later lessons show how to measure that honestly.</p>
+
+<h2>When Not to Use Machine Learning</h2>
+<p>Machine learning is not always the answer. If a simple rule already solves the problem exactly, use the rule: it is cheaper, faster and easy to explain. And with no examples there is nothing for a model to learn from.</p>
+<run>
+def needs_review(order_total):
+    return order_total > 100
+
+print(needs_review(80), needs_review(250))
+</run>
+<p>"Is the order total above 100?" has an exact answer in one line, and a model would only add error and maintenance. Machine learning earns its place where the rules are too many, too fuzzy or too changeable to write by hand: spam filters, recommendations, translation, and recognising what is in a photo.</p>
+
+<h2>In Production</h2>
+<p>A model learned its rules from past data, and nothing updates them when the world changes. Here are three messages in styles the training data never contained:</p>
+<run>
+newer = [
+    "Your parcel is held, pay the small fee at this link",
+    "Verify your bank account to avoid suspension",
+    "Hot singles near you, tap to chat",
+]
+for message in newer:
+    check(message)
+</run>
+<p>All three are scored as not spam. A rule stays fixed until you edit it, and a model stays fixed until you retrain it, so both fall behind when spammers change tactics. The model gives you a way to catch up: collect fresh labelled examples and train again. Noticing when this has happened is covered later in the course.</p>
+
+<h2>Exercises</h2>
+<p><b>Exercise 1.</b> Write a better rule by hand: a message is spam if it contains both "click" and "now." How many of the 18 spam messages and how many of the 18 normal messages does it flag?</p>
+<details><summary>Answer</summary>
+<run>
+def two_word_rule(message):
+    text = message.lower()
+    return "click" in text and "now" in text
+
+print("Spam flagged:", sum(two_word_rule(m) for m in spam), "of", len(spam))
+print("Normal flagged:", sum(two_word_rule(m) for m in ham), "of", len(ham))
+</run>
+<p>A smarter hand-written rule helps. It flags no normal messages, but it still misses half the spam, and you had to read the examples to find the two words. The model found its weights without being told which words to look at.</p>
+</details>
+<p><b>Exercise 2.</b> The variables <code>weights</code> and <code>vocabulary</code> come from the earlier code. Print the model's weights for the words <code>free</code> and <code>lunch</code>. Which one pushes toward spam?</p>
+<details><summary>Answer</summary>
+<run>
+for word in ["free", "lunch"]:
+    i = list(vocabulary).index(word)
+    print(f"{word:<6} {weights[i]:+.2f}")
+</run>
+<p>"free" has a positive weight, so it pushes toward spam. "lunch" has a small negative weight, so it pushes slightly toward not spam.</p>
+</details>
+<p><b>Exercise 3.</b> Score "Win a free prize, click now" and "Free parking at the office tomorrow" with <code>check</code>. Explain the difference.</p>
+<details><summary>Answer</summary>
+<run>
+check("Win a free prize, click now")
+check("Free parking at the office tomorrow")
+</run>
+<p>The first message contains four of the model's most spam-like words (free, prize, click and now), so its score is high. The second contains only one of them, "free," so its score stays below 0.5.</p>
+</details>
+
+<h2>Check Yourself</h2>
+<p><b>1.</b> In your own words, what is machine learning?</p>
+<details><summary>Answer</summary><p>A way to build programs that find patterns in examples and then use those patterns on data they have never seen, instead of a person writing every rule.</p></details>
+<p><b>2.</b> In regular programming, what goes in and what comes out? What about in machine learning?</p>
+<details><summary>Answer</summary><p>Regular programming: rules and data go in, answers come out. Machine learning: data and answers go in, the rules come out.</p></details>
+<p><b>3.</b> In the spam filter, what is an example, a label, a model and training?</p>
+<details><summary>Answer</summary><p>An example is one message. A label is its right answer (1 for spam, 0 for not spam). The model is the program that scores messages, set by its weights. Training is adjusting the weights to match the labelled examples.</p></details>
+<p><b>4.</b> What is a feature, and what does a weight do?</p>
+<details><summary>Answer</summary><p>A feature is one of the numbers that describe an example, here the count of one word. A weight is a number the model learns for each feature: positive pushes toward spam, negative pushes away.</p></details>
+<p><b>5.</b> Why is a model judged on held-out data, and when should you use a rule instead of machine learning?</p>
+<details><summary>Answer</summary><p>The goal is to do well on new examples, and a perfect score on the training messages does not show that, as the memoriser did. Use a rule when a simple rule solves the problem exactly, such as "is the order total above 100," or when there are no examples to learn from.</p></details>
+
+<h2>Summary</h2>
+<ul>
+<li>Regular programming: rules + data gives answers. Machine learning: data + answers gives rules.</li>
+<li>A model's behaviour is set by training on labelled examples, and text or images must first be turned into numbers (features).</li>
+<li>Rules are fixed, cannot cover the variety of language, and have no clear form for images. A hand-written rule caught 2 of 18 spam messages in our data.</li>
+<li>The goal is generalisation: a memoriser caught 0 of 8 new spam messages, and the trained model caught all 8 on our hand-made test set, which is optimistic.</li>
+<li>A trained model goes stale when the data changes, so it needs retraining on fresh examples.</li>
+<li>If a simple rule solves the problem exactly, use the rule.</li>
+</ul>

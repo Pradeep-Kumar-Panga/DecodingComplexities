@@ -1,0 +1,134 @@
+<!-- {"slug":"linear-regression","course":"machine-learning-a-to-z","date":"2026-12-07","labels":["Machine Learning","Mathematics"],"title":"Linear Regression","excerpt":"Fit a line to data, read its slope and intercept, and write a prediction as a weighted sum using the dot product."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Describe linear regression as fitting a line, and read what its slope and intercept mean.</li>
+<li>Compute a dot product by hand and with NumPy, and use it to write a prediction as a weighted sum of features.</li>
+<li>Say why a fitted line should not be trusted far outside the data it was fitted to.</li>
+</ul>
+
+<h2>A Line Through Points</h2>
+<p><b>Linear regression</b> is the model that predicts a number as a straight-line function of the features. With one feature the picture is familiar: plot each example as a point and draw the line that passes closest to them. We use eight made-up houses, with size in square metres as the feature and price in thousands as the label.</p>
+<p>A line is described by two numbers. The <b>slope</b> says how much the prediction rises for each extra unit of the feature, and the <b>intercept</b> is the prediction when the feature is 0. The model is <code>price = slope * size + intercept</code>. Here are three candidate lines, scored with the mean squared error from the lesson on loss functions (the lower the better):</p>
+<pre data-role="code" data-lang="python"><code>import numpy as np
+
+size = np.array([50, 65, 80, 95, 110, 120, 70, 100], dtype=float)
+price = np.array([150, 195, 245, 295, 325, 390, 205, 305], dtype=float)
+
+def mse(slope, intercept):
+    prediction = slope * size + intercept
+    return ((price - prediction) ** 2).mean()
+
+for slope, intercept in [(3.0, 0.0), (2.0, 80.0), (3.5, -30.0)]:
+    print(f"price = {slope} * size + {intercept}: MSE = {mse(slope, intercept):.1f}")</code></pre>
+<pre data-role="output"><code>price = 3.0 * size + 0.0: MSE = 137.5
+price = 2.0 * size + 80.0: MSE = 1018.8
+price = 3.5 * size + -30.0: MSE = 167.2</code></pre>
+<p>The first line is already close (137.5), the second is far off (1018.8), and the third (167.2) is a little worse than the first. There are infinitely many lines, so which one is best? The one with the lowest loss. scikit-learn's <code>LinearRegression</code> finds it. It needs the feature as a table with one column, so we reshape the list of sizes with <code>reshape(-1, 1)</code>, which means "as many rows as needed, one column."</p>
+<pre data-role="code" data-lang="python"><code>from sklearn.linear_model import LinearRegression
+
+model = LinearRegression()
+model.fit(size.reshape(-1, 1), price)
+
+slope = model.coef_[0]
+intercept = model.intercept_
+print(f"Best line: price = {slope:.2f} * size + ({intercept:.2f})")
+print(f"MSE of the best line: {mse(slope, intercept):.1f}")</code></pre>
+<pre data-role="output"><code>Best line: price = 3.27 * size + (-18.50)
+MSE of the best line: 75.0</code></pre>
+<figure><img src="/images/courses/machine-learning-a-to-z/linear-regression-best-line.svg" alt="Scatter plot of the eight houses with three dashed candidate lines and the solid best line found by LinearRegression. The legend gives each line's mean squared error." width="553" height="359" loading="lazy"><figcaption>The three candidate lines (dashed) and the best line (solid), each with its MSE. The best line passes closest to the points overall.</figcaption></figure>
+<p>To check that this line really is the best, nudge the slope and intercept a little in every direction and confirm that the loss never goes down:</p>
+<pre data-role="code" data-lang="python"><code>neighbours = [(slope + ds, intercept + di) for ds in (-0.1, 0, 0.1) for di in (-5, 0, 5) if (ds, di) != (0, 0)]
+print("Every nearby line has a higher MSE:", all(mse(s, i) &gt; mse(slope, intercept) for s, i in neighbours))</code></pre>
+<pre data-role="output"><code>Every nearby line has a higher MSE: True</code></pre>
+<p>How does the model pick this line without trying them all? Later lessons show two ways: walking downhill on the loss with calculus, and solving for the answer directly.</p>
+
+<h2>Reading the Slope and the Intercept</h2>
+<p>The slope of 3.27 says that each extra square metre adds about 3.27 thousand to the predicted price. Check it by predicting the price of two houses that differ by one square metre:</p>
+<pre data-role="code" data-lang="python"><code>p100 = model.predict([[100]])[0]
+p101 = model.predict([[101]])[0]
+print(f"Price for 100 m2: {p100:.2f}, for 101 m2: {p101:.2f}, difference: {p101 - p100:.2f}")</code></pre>
+<pre data-role="output"><code>Price for 100 m2: 308.75, for 101 m2: 312.02, difference: 3.27</code></pre>
+<p>The intercept of -18.50 is the prediction for a house of size 0. That is not a real house, and the negative price shows it. Does that make the model wrong? No: the line is only a good description where we have data, here sizes from 50 to 120. The intercept is simply the number that places the line at the right height there.</p>
+
+<h2>Many Features: a Weighted Sum</h2>
+<p>Real problems have several features. Linear regression then gives each feature its own weight and adds the contributions: <code>price = w1 * size + w2 * bedrooms + w3 * age + intercept</code>. This sum of products has a name and a compact form. The <b>dot product</b> of two vectors of the same length multiplies them entry by entry and adds the results. By hand, for (2, 3, 4) and (1, 0, 2): 2 x 1 + 3 x 0 + 4 x 2 = 2 + 0 + 8 = 10. NumPy writes it with the <code>@</code> operator or <code>np.dot</code>:</p>
+<pre data-role="code" data-lang="python"><code>a = np.array([2, 3, 4])
+b = np.array([1, 0, 2])
+print("Dot product:", a @ b, "| check by hand:", 2 * 1 + 3 * 0 + 4 * 2)</code></pre>
+<pre data-role="output"><code>Dot product: 10 | check by hand: 10</code></pre>
+<p>So a prediction is the dot product of the weight vector with the feature vector, plus the intercept. Let us fit all three features and check the formula against the library:</p>
+<pre data-role="code" data-lang="python"><code>X = np.array([
+    [50, 1, 30], [65, 2, 20], [80, 2, 15], [95, 3, 10],
+    [110, 3, 25], [120, 4, 5], [70, 2, 40], [100, 3, 12],
+], dtype=float)
+
+full = LinearRegression().fit(X, price)
+weights = full.coef_
+print("Weights (size, bedrooms, age):", weights.round(2), "| intercept:", round(full.intercept_, 2))
+
+by_hand = X[0] @ weights + full.intercept_
+print("First house, weights . features + intercept:", round(by_hand, 2))
+print("First house, model.predict:", round(full.predict(X[:1])[0], 2))
+print("All houses at once with X @ weights + intercept:", (X @ weights + full.intercept_).round(1)[:3], "...")</code></pre>
+<pre data-role="output"><code>Weights (size, bedrooms, age): [ 2.57 14.36 -0.56] | intercept: 17.29
+First house, weights . features + intercept: 143.35
+First house, model.predict: 143.35
+All houses at once with X @ weights + intercept: [143.4 201.8 243.1] ...</code></pre>
+<p>The last line uses the table <code>X</code> directly: multiplying a table by a vector computes the dot product of every row with the weights in one step, which is why <a href="/courses/machine-learning-a-to-z/datasets-as-matrices">whole datasets are treated as matrices</a>. Each weight is read like the slope: holding the other features fixed, one more bedroom adds about 14.36 and one more year of age takes away about 0.56.</p>
+
+<h2>In Production</h2>
+<p>A line goes on forever, but the data it was fitted to does not. Ask the one-feature model about houses far outside the 50 to 120 range:</p>
+<pre data-role="code" data-lang="python"><code>for s in [0, 10, 500]:
+    print(f"Size {s:&gt;3} m2 -&gt; predicted price {model.predict([[s]])[0]:.1f}")</code></pre>
+<pre data-role="output"><code>Size   0 m2 -&gt; predicted price -18.5
+Size  10 m2 -&gt; predicted price 14.2
+Size 500 m2 -&gt; predicted price 1617.7</code></pre>
+<p>A house of size 0 gets a negative price, and a 500 m2 house gets 1,617.7, a number the model has no data to support. Linear regression extends its line wherever you ask, without warning. In production, check that each input falls inside the range seen in training, and treat predictions outside it as guesses.</p>
+
+<h2>Exercises</h2>
+<p><b>Exercise 1.</b> Compute the dot product of (1, 2, 3) and (4, 5, 6) by hand, then with NumPy.</p>
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>print(np.array([1, 2, 3]) @ np.array([4, 5, 6]))</code></pre>
+<pre data-role="output"><code>32</code></pre>
+<p>By hand: 1 x 4 + 2 x 5 + 3 x 6 = 4 + 10 + 18 = 32.</p>
+</details>
+<p><b>Exercise 2.</b> Use the fitted one-feature line to predict the price of an 85 m2 house, first by the formula and then with <code>predict</code>.</p>
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>print("By formula:", round(slope * 85 + intercept, 2))
+print("With predict:", round(model.predict([[85]])[0], 2))</code></pre>
+<pre data-role="output"><code>By formula: 259.66
+With predict: 259.66</code></pre>
+<p>Both give the same number, because <code>predict</code> just applies the slope and intercept.</p>
+</details>
+<p><b>Exercise 3.</b> Compare the MSE of the line with slope 3.5 and intercept -30 against the best line. Which is lower?</p>
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>print("Slope 3.5, intercept -30:", round(mse(3.5, -30.0), 1))
+print("Best line:", round(mse(slope, intercept), 1))</code></pre>
+<pre data-role="output"><code>Slope 3.5, intercept -30: 167.2
+Best line: 75.0</code></pre>
+<p>The best line has the lower loss, as it must: it is the line with the lowest possible MSE.</p>
+</details>
+
+<h2>Check Yourself</h2>
+<p><b>1.</b> What do the slope and the intercept of a line mean?</p>
+<details><summary>Answer</summary><p>The slope is how much the prediction changes for one more unit of the feature; the intercept is the prediction when the feature is 0.</p></details>
+<p><b>2.</b> Which line does linear regression choose?</p>
+<details><summary>Answer</summary><p>The line with the lowest loss (mean squared error) on the training data.</p></details>
+<p><b>3.</b> What is the dot product of two vectors?</p>
+<details><summary>Answer</summary><p>Multiply the vectors entry by entry and add the results.</p></details>
+<p><b>4.</b> How is a linear regression prediction written with a dot product?</p>
+<details><summary>Answer</summary><p>It is the dot product of the weight vector with the feature vector, plus the intercept.</p></details>
+<p><b>5.</b> Why is a prediction far outside the training range risky?</p>
+<details><summary>Answer</summary><p>The model simply extends its line, with no data to support it there, so it can give impossible values such as a negative price.</p></details>
+
+<h2>Get the Code</h2>
+<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/MLSeries/LinearRegression/notebook/LinearRegression.ipynb">LinearRegression.ipynb</a>.</p>
+<h2>Summary</h2>
+<ul>
+<li>Linear regression predicts a number as a straight-line function of the features, with the line chosen to minimise the loss.</li>
+<li>The slope is the change in the prediction per unit of a feature, and the intercept is the prediction at 0.</li>
+<li>With several features the prediction is a weighted sum: the dot product of the weights and the features, plus the intercept.</li>
+<li>On our houses the best line was price = 3.27 x size - 18.50, with an MSE of 75.0 against 137.5 for the hand-picked slope of 3.</li>
+<li>The line is only trustworthy where there is data: a 500 m2 house got 1,617.7 and a house of size 0 got a negative price.</li>
+</ul>
