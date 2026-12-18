@@ -1,0 +1,73 @@
+<!-- {"slug":"exploratory-data-analysis","course":"machine-learning-a-to-z","date":"2026-12-18","labels":["Machine Learning"],"title":"Exploratory Data Analysis","excerpt":"Inspect a dataset's ranges, distributions, categories and missing values before deciding how to prepare it for a model."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Describe a dataset using its rows, columns, ranges and category counts.</li>
+<li>Find missing values without silently dropping or filling them.</li>
+<li>Use exploratory questions to decide what to investigate before modeling.</li>
+</ul>
+
+<h2>Look at the Data Before the Model</h2>
+<p><b>Exploratory data analysis (EDA)</b> is the practice of examining a dataset to learn what it contains before choosing how to model it. A <b>row</b> usually represents one observation, such as a house sale. A <b>column</b> records one variable about that observation. Here, area and district describe each house, while sale price is the <b>target</b> we might eventually predict.</p>
+<p>Why not train a model as soon as a file loads? The file can load perfectly while its contents have surprises: a feature may be missing, a category may dominate, or a range may be implausible. EDA turns the vague question “is this data ready?” into checks you can repeat. It does not repair the data or prove that a model will work; it helps you decide what needs attention next.</p>
+
+<h2>Summaries Are Questions, Not Answers</h2>
+<p>Start with how many observations and variables you have, and how many values are absent in each column. For a numeric variable, its minimum and maximum show the range in the observed rows; its median gives the middle value after sorting them. For a category, counts show how often each label occurs. These summaries answer different questions: a median cannot reveal whether values cluster in two separate groups, and a range cannot tell you whether most values sit near one end.</p>
+<p>Does one unusual value mean the data is wrong? Not on its own. It may be a genuine large house, a different unit, or a recording mistake. Keep the question open until you check the source and context. Counts and summaries are signals to investigate, not automatic rules for deleting rows.</p>
+
+<h2>Worked Example: A Small House Dataset</h2>
+<p>The synthetic table below has eight sales. Area is recorded in square metres, district is a category, and price is in thousands. One area value is missing. We will count it and summarize the available values, without filling it in or removing its row. Why report the missing count alongside a median? The median is calculated from available areas only, so the count tells us how much of the column it describes.</p>
+<pre data-role="code" data-lang="python"><code>import numpy as np
+import pandas as pd
+
+houses = pd.DataFrame({
+    "area_m2": [52, 60, 60, 75, 88, 98, np.nan, 130],
+    "district": ["East", "West", "West", "North", "West", "East", "North", "West"],
+    "price_k": [160, 180, 185, 220, 265, 280, 310, 390],
+})
+print(f"Rows: {len(houses)}, columns: {houses.shape[1]}")
+print("Missing values:", houses.isna().sum().to_dict())
+print(f"Area observed median/range: {houses.area_m2.median():.1f} / {houses.area_m2.min():.1f}-{houses.area_m2.max():.1f} m2")
+print(f"Price median/range: {houses.price_k.median():.1f} / {houses.price_k.min():.1f}-{houses.price_k.max():.1f} thousand")
+print("District counts:", houses.district.value_counts().sort_index().to_dict())</code></pre>
+<pre data-role="output"><code>Rows: 8, columns: 3
+Missing values: {'area_m2': 1, 'district': 0, 'price_k': 0}
+Area observed median/range: 75.0 / 52.0-130.0 m2
+Price median/range: 242.5 / 160.0-390.0 thousand
+District counts: {'East': 2, 'North': 2, 'West': 4}</code></pre>
+<p>There are eight rows and three columns. Area is missing once; no district or price is missing. The observed areas have a median of 75 square metres and range from 52 to 130. The median price is 242.5 thousand, with a range from 160 to 390 thousand. The district counts are East 2, North 2 and West 4. Those counts describe this table, not a promise that future sales have the same mix.</p>
+<p>What should we conclude about the missing area? Only that it needs a follow-up question. Was it not measured, not supplied, or lost during collection? The reason matters when deciding how a model should handle it.</p>
+
+<h2>In Production</h2>
+<p>Real datasets may combine sources, cover different dates, or record the same thing in different units. An area stored in square feet beside areas in square metres can appear as an extreme value without being a bad measurement. Check units, time periods, definitions and row meaning before drawing conclusions. Also separate exploratory inspection from decisions about a final test set: repeatedly changing a modeling choice to improve a test result means the test is no longer an untouched check.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>Which area statistic above uses only non-missing values, and how many observations contribute?
+<details><summary>Answer</summary><p>The observed median is 75 square metres. Seven of the eight rows have an area value, so seven contribute.</p></details>
+</li>
+<li>Count district labels again, in descending frequency.
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>print(houses["district"].value_counts().to_dict())</code></pre>
+<pre data-role="output"><code>{'West': 4, 'East': 2, 'North': 2}</code></pre>
+</details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>What does EDA do before modeling?
+<details><summary>Answer</summary><p>It examines the dataset's structure and values so you can ask informed questions about quality, ranges, categories and missingness.</p></details>
+</li>
+<li>Does a large maximum prove a value is an error?
+<details><summary>Answer</summary><p>No. Check units, context and the source before deciding whether it is valid.</p></details>
+</li>
+<li>Does the area median include the row whose area is missing?
+<details><summary>Answer</summary><p>No. It summarizes the observed area values only.</p></details>
+</li>
+</ol>
+
+<h2>Get the Code</h2>
+<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/MLSeries/ExploratoryDataAnalysis/notebook/ExploratoryDataAnalysis.ipynb">ExploratoryDataAnalysis.ipynb</a>.</p>
+<h2>Summary</h2>
+<p>Explore a dataset by checking its shape, missing values, numeric distributions and category counts. Summaries help you form the next question; they do not, on their own, explain a data problem or fix it.</p>

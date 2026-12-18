@@ -1,0 +1,78 @@
+<!-- {"slug":"cross-validation","course":"machine-learning-a-to-z","date":"2026-12-18","labels":["Machine Learning"],"title":"Cross-Validation","excerpt":"Estimate model performance by rotating which fold is held out, and understand what the resulting scores can and cannot tell you."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Describe how folds rotate training and validation rows in cross-validation.</li>
+<li>Compute and interpret several fold scores and their average.</li>
+<li>Recognize when random folds are unsuitable for grouped or time-ordered data.</li>
+</ul>
+
+<h2>One Split Can Be Unlucky</h2>
+<p>A train/validation split estimates how a model performs on examples held out from fitting. But with a small dataset, the particular rows chosen for validation may be unusually easy or unusually difficult. <b>Cross-validation</b> repeats this evaluation by dividing the rows into groups called <b>folds</b>. In each round, one fold is held out for scoring and the others are used to fit a fresh copy of the model.</p>
+<p>Does each round use a new set of training data? Yes. That is why the model is fitted again each time. With five folds, the process runs five rounds; every row is used for validation once and training in the other rounds. Averaging the scores gives a summary across those held-out folds, rather than relying on one particular split.</p>
+
+<h2>Worked Example: Five Validation Folds</h2>
+<p>We create twenty synthetic observations with a roughly linear relationship and some random noise. Then scikit-learn's <code>KFold</code> splits them into five shuffled folds. <code>cross_val_score</code> fits linear regression five times and reports the negative MAE because scikit-learn follows the convention that larger scores are better. We reverse the sign so the printed errors are ordinary positive MAE values.</p>
+<p>Why print each fold rather than only the average? The individual scores show whether performance was similar across folds or varied with the selected examples. Their spread is useful context, not a confidence guarantee about every future dataset.</p>
+<run>
+import numpy as np
+from sklearn.linear_model import LinearRegression
+from sklearn.model_selection import KFold, cross_val_score
+
+rng = np.random.default_rng(42)
+X = np.arange(20, dtype=float).reshape(-1, 1)
+y = 2 * X[:, 0] + rng.normal(0, 3, len(X))
+folds = KFold(n_splits=5, shuffle=True, random_state=0)
+negative_mae = cross_val_score(
+    LinearRegression(),
+    X,
+    y,
+    cv=folds,
+    scoring="neg_mean_absolute_error",
+)
+fold_mae = -negative_mae
+print("Fold MAE:", ", ".join(f"{score:.2f}" for score in fold_mae))
+print(f"Mean MAE: {fold_mae.mean():.2f}")
+print(f"Standard deviation: {fold_mae.std():.2f}")
+</run>
+<p>The five fold MAEs are 1.46, 2.64, 3.33, 1.58 and 2.68. Their mean is 2.34, with a standard deviation of 0.71. The rows differ slightly between folds, so the estimated error varies too. These are results on the synthetic data and split above, not a universal error rate for linear regression.</p>
+
+<h2>What Cross-Validation Does Not Do</h2>
+<p>Cross-validation gives several evaluations of a training procedure; it does not create several permanently independent test sets. Why not keep trying many model choices until one has the best cross-validation score, then present that same score as an unbiased final result? Repeatedly selecting against the same folds can overfit the selection process. Keep a separate test set for a final check when an independent final estimate is needed.</p>
+<p>It also matters how rows are related. Randomly putting one visit from a person in training and another visit from the same person in validation can make the task easier than predicting a new person. For time-ordered observations, a random split can let future patterns inform a past prediction.</p>
+
+<h2>In Production</h2>
+<p>Ordinary shuffled folds are suitable only when rows can reasonably be treated as independent draws from the same population. When a person, device or account contributes multiple rows, keep related rows together. When predictions concern the future, preserve chronological order. Choose a splitting strategy that matches how new examples will arrive, and fit all preprocessing inside each training fold so validation rows do not influence it.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>How many validation appearances should each row have with the five folds used above?
+<details><summary>Answer</summary>
+<run>
+appearances = np.zeros(len(X), dtype=int)
+for _, validation_indices in folds.split(X):
+    appearances[validation_indices] += 1
+print("Validation appearances per row:", np.unique(appearances).tolist())
+</run>
+</details>
+</li>
+<li>Why might shuffled folds be a poor choice for predicting next month's demand?
+<details><summary>Answer</summary><p>Shuffling can place later observations in training and earlier observations in validation, so the evaluation no longer simulates predicting forward in time.</p></details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>What happens to the held-out fold between cross-validation rounds?
+<details><summary>Answer</summary><p>A different fold is held out in each round; the other folds are used to fit a fresh model.</p></details>
+</li>
+<li>What does the mean fold MAE summarize?
+<details><summary>Answer</summary><p>The average absolute prediction error across the held-out folds in this cross-validation run.</p></details>
+</li>
+<li>Do cross-validation scores automatically replace a final test evaluation?
+<details><summary>Answer</summary><p>No. When a separate final estimate is needed, keep a test set out of fitting and model selection.</p></details>
+</li>
+</ol>
+
+<h2>Summary</h2>
+<p>Cross-validation rotates held-out folds to estimate a model's performance across several splits. Read the individual scores as well as their average, choose folds that match the data structure, and keep final test data separate when needed.</p>

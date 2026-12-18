@@ -1,0 +1,85 @@
+<!-- {"slug":"scaling-numeric-features","course":"machine-learning-a-to-z","date":"2026-12-18","labels":["Machine Learning"],"title":"Feature Scaling","excerpt":"Standardize numeric features so measurements with different units do not dominate distance calculations merely because their numbers are larger."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Explain why numeric features with different scales can distort a distance calculation.</li>
+<li>Use training data to standardize features and compare scaled distances.</li>
+<li>Reuse the fitted scaler rather than learning new scaling values for each dataset.</li>
+</ul>
+
+<h2>Features Use Different Units</h2>
+<p>A model may receive a person's age in years and income in currency units. Both are numbers, but their ranges and units differ. A <b>distance</b> compares two rows by combining how far apart their feature values are. In Euclidean distance, we square each difference, add the squares and take the square root. If one feature has values in the tens of thousands and another has values in tens, the larger-unit feature can dominate the arithmetic even if the smaller feature matters.</p>
+<p>Does that mean the distance formula is broken? No. The calculation is doing exactly what its numbers say; the problem is that raw units may not match the comparison you intend. <b>Feature scaling</b> changes numeric feature scales so they can be compared on a more appropriate footing. Here we use standardization: subtract the training mean and divide by the training standard deviation.</p>
+
+<h2>Worked Example: Comparing People</h2>
+<p>Compare a reference person aged 25 with income 50,000 to two people: one aged 30 with income 51,000, and one aged 70 with income 50,200. Before scaling, the small income difference between the second pair matters less than the large difference in income units. This synthetic population gives the scaler a broader training reference, instead of fitting it only to the three displayed people.</p>
+<pre data-role="code" data-lang="python"><code>import numpy as np
+from sklearn.preprocessing import StandardScaler
+
+rng = np.random.default_rng(42)
+population = np.column_stack([
+    rng.uniform(18, 80, 1000),
+    rng.normal(60000, 15000, 1000),
+])
+people = np.array([
+    [25.0, 50000.0],
+    [30.0, 51000.0],
+    [70.0, 50200.0],
+])
+raw_close = np.linalg.norm(people[0] - people[1])
+raw_far = np.linalg.norm(people[0] - people[2])
+print(f"Raw distance, 5-year pair: {raw_close:.2f}")
+print(f"Raw distance, 45-year pair: {raw_far:.2f}")
+
+scaler = StandardScaler().fit(population)
+scaled_people = scaler.transform(people)
+scaled_close = np.linalg.norm(scaled_people[0] - scaled_people[1])
+scaled_far = np.linalg.norm(scaled_people[0] - scaled_people[2])
+print(f"Scaled distance, 5-year pair: {scaled_close:.2f}")
+print(f"Scaled distance, 45-year pair: {scaled_far:.2f}")</code></pre>
+<pre data-role="output"><code>Raw distance, 5-year pair: 1000.01
+Raw distance, 45-year pair: 205.00
+Scaled distance, 5-year pair: 0.28
+Scaled distance, 45-year pair: 2.49</code></pre>
+<p>In raw units, the person 45 years older appears closer: the distances are 1,000.01 for the five-year pair and 205.00 for the 45-year pair. After standardizing by the reference population, they are 0.28 and 2.49. The ranking now reflects the age difference much more strongly because the features are expressed in units of their population spread.</p>
+<p>Does standardizing make every feature equally important in every real problem? No. It changes their scales, not their relevance. Domain knowledge and model evaluation still determine whether age and income should carry equal influence.</p>
+
+<h2>What the Scaler Learns</h2>
+<p><code>StandardScaler</code> learns a mean and a standard deviation for each column. It then applies those same values to transform new rows. Why not fit it again on each incoming batch? That would make a given number mean something different from batch to batch. Instead, learn the transformation from training data and keep using that fitted scaler. Scaling is about consistent units across features, not making the test set look convenient.</p>
+
+<h2>In Production</h2>
+<p>Fit the scaler only on training rows, then transform validation and test rows with that same object. Fitting on every row leaks information from held-out data into preprocessing; the data-leakage lesson examines why the split must come first. A scaled model also expects the same feature order at prediction time. Scaling does not make an extreme observation or a mistaken unit correct.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>Transform one new person using the already fitted scaler and report how many feature values the encoded row contains.
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>new_person = scaler.transform(np.array([[40.0, 65000.0]]))
+print("Scaled values:", new_person[0].round(2).tolist())
+print("Feature count:", new_person.shape[1])</code></pre>
+<pre data-role="output"><code>Scaled values: [-0.49, 0.41]
+Feature count: 2</code></pre>
+</details>
+</li>
+<li>Should the scaler be refitted separately on a test set?
+<details><summary>Answer</summary><p>No. Reuse the training-fitted scaler so the model receives feature values on the same learned scale.</p></details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>Why can income dominate raw Euclidean distance in this example?
+<details><summary>Answer</summary><p>Its values are in much larger numeric units than age, so its squared differences dominate the sum.</p></details>
+</li>
+<li>What does standardization subtract and divide by?
+<details><summary>Answer</summary><p>It subtracts the training mean and divides by the training standard deviation for each feature.</p></details>
+</li>
+<li>Does standardization prove that two features deserve equal importance?
+<details><summary>Answer</summary><p>No. It adjusts scale; the relevance of the features is a separate modeling question.</p></details>
+</li>
+</ol>
+
+<h2>Get the Code</h2>
+<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/MLSeries/FeatureScaling/notebook/FeatureScaling.ipynb">FeatureScaling.ipynb</a>.</p>
+<h2>Summary</h2>
+<p>Feature scaling prevents numeric units alone from deciding which features dominate scale-sensitive calculations. Fit one scaler on training data and reuse it consistently, while remembering that scaling does not determine feature importance.</p>

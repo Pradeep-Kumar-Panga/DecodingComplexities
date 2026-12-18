@@ -1,0 +1,71 @@
+<!-- {"slug":"one-hot-encoding-for-categorical-features","course":"machine-learning-a-to-z","date":"2026-12-18","labels":["Machine Learning"],"title":"One-Hot Encoding","excerpt":"Turn category labels into indicator columns without inventing a numeric order, and handle categories not seen during training."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Explain why a category is not automatically a numeric quantity.</li>
+<li>Use one-hot encoding to create one indicator column per category.</li>
+<li>Recognize what an encoder does when a new category appears later.</li>
+</ul>
+
+<h2>Words Are Categories, Not Measurements</h2>
+<p>A dataset may describe a product using a material such as bronze, gold or silver. These values are <b>categories</b>: names that distinguish groups. A numeric model needs numbers to calculate with, but replacing bronze, gold and silver with 1, 2 and 3 would create an order and spacing that the labels themselves do not establish. The model might behave as if gold were between bronze and silver, or twice as large as bronze.</p>
+<p>How can a model receive category information without that invented ranking? <b>One-hot encoding</b> gives each known category its own indicator column. A row gets 1 in the column for its category and 0 in the other category columns. These values say “is this category?” rather than “how much category is this?”</p>
+
+<h2>Build the Indicator Columns</h2>
+<p>The encoder needs to learn which categories exist in the training data before it can build a consistent set of columns. <code>OneHotEncoder</code> from scikit-learn does that. Its <code>fit</code> step records the training categories; its <code>transform</code> step uses the learned columns for later rows. We set <code>handle_unknown="ignore"</code> so an unfamiliar category does not cause a prediction-time exception.</p>
+<p>Why fit only on training categories? The validation and test rows are meant to stay outside the decisions learned from training. The column layout is one such learned decision. After fitting once, reuse the same encoder so each row has the same feature meanings.</p>
+
+<h2>Worked Example: Product Materials</h2>
+<p>The training rows include bronze, gold and silver. The encoder sorts its feature names and creates one column for each. The new data contains gold, which is already known, and platinum, which was absent when the encoder was fitted.</p>
+<run>
+import numpy as np
+from sklearn.preprocessing import OneHotEncoder
+
+train_material = np.array([["bronze"], ["gold"], ["silver"], ["silver"]])
+new_material = np.array([["gold"], ["platinum"]])
+encoder = OneHotEncoder(handle_unknown="ignore", sparse_output=False)
+encoded_train = encoder.fit_transform(train_material)
+print("Columns:", ", ".join(encoder.get_feature_names_out(["material"])))
+for material, row in zip(train_material.ravel(), encoded_train):
+    print(f"{material}: {row.astype(int).tolist()}")
+</run>
+<p>The three learned columns are <code>material_bronze</code>, <code>material_gold</code> and <code>material_silver</code>. For example, gold is represented by 0, 1, 0. What will platinum do? Transform it with the fitted encoder: because it is unknown and we selected <code>ignore</code>, all of its indicator entries are zero.</p>
+<run>
+encoded_new = encoder.transform(new_material)
+for material, row in zip(new_material.ravel(), encoded_new):
+    print(f"New {material}: {row.astype(int).tolist()}")
+</run>
+<p>The platinum row is not a newly learned fourth signal. It is an all-zero representation under this configuration, so the model cannot distinguish that unknown category from other unknown categories handled in the same way. Choose the unknown-category policy deliberately; ignoring it avoids a shape error, but it does not teach the model what platinum means.</p>
+
+<h2>In Production</h2>
+<p>Fit the encoder on training data and reuse its fitted columns for validation, test and incoming rows. Do not separately encode each split and hope the columns line up. Also check category cardinality: a column with a very large number of distinct IDs can create an unwieldy number of indicators. One-hot encoding changes how categories are represented; it does not decide which categories are useful or fix categories that were recorded inconsistently.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>Encode a new bronze item with the already fitted encoder.
+<details><summary>Answer</summary>
+<run>
+print(encoder.transform(np.array([["bronze"]]))[0].astype(int).tolist())
+</run>
+</details>
+</li>
+<li>Why is assigning arbitrary integers to material names potentially misleading?
+<details><summary>Answer</summary><p>The integers imply an order and distances between categories that the material names do not establish.</p></details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>What does a 1 mean in a one-hot indicator column?
+<details><summary>Answer</summary><p>The row belongs to the category named by that column.</p></details>
+</li>
+<li>What does the encoder learn during <code>fit</code>?
+<details><summary>Answer</summary><p>The category values present in its training input and the columns used to represent them.</p></details>
+</li>
+<li>Does <code>handle_unknown="ignore"</code> teach the model what a new category means?
+<details><summary>Answer</summary><p>No. It encodes the unknown category as zeros in the known columns; the model has learned no distinct signal for it.</p></details>
+</li>
+</ol>
+
+<h2>Summary</h2>
+<p>One-hot encoding represents categories with 0/1 indicator columns instead of fake numeric ranks. Fit the encoder on training categories, reuse its learned columns and decide explicitly how to handle unfamiliar categories.</p>

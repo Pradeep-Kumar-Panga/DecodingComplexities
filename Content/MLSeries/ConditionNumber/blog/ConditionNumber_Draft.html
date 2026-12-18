@@ -1,0 +1,76 @@
+<!-- {"slug":"the-condition-number","course":"machine-learning-a-to-z","date":"2026-12-18","labels":["Machine Learning","Mathematics"],"title":"The Condition Number","excerpt":"Use the condition number to understand when small changes to data can cause large changes in a numerical solution."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Explain what the condition number measures in a linear system.</li>
+<li>Calculate how a small input change can affect the solution of an ill-conditioned system.</li>
+<li>Understand why rescaling features can help without curing near-duplicate features.</li>
+</ul>
+
+<h2>When a Small Change Has a Big Effect</h2>
+<p>A numerical algorithm always works with finite precision. Input values may be rounded or measured with small errors. The <b>condition number</b> describes how sensitive the answer to a problem can be to a small relative change in its input. For a nonsingular matrix in the 2-norm, it is the largest singular value divided by the smallest. A condition number near 1 means the matrix does not stretch one direction much more than another; a large value warns that some directions are much more sensitive.</p>
+<p>Does a large condition number mean every computed answer is wrong? No. It signals that some small input changes can be strongly amplified; it is a warning about sensitivity, not a guarantee of failure in every case. The scale of the values matters too: compare relative changes rather than looking only at absolute size.</p>
+
+<h2>A Two-Direction Worked Example</h2>
+<p>Consider the simple system <code>A x = b</code>, where <code>A</code> scales the first direction by 1 and the second by 0.001. This represents two directions with very different scales. We solve it once, then add a small change in the second component of <code>b</code>. The solution to a linear system is the vector <code>x</code> that makes the matrix multiplication match <code>b</code>.</p>
+<p>How can a tiny input change matter so much? The second direction in the matrix shrinks inputs by a factor of a thousand. To recover the corresponding solution, solving the system magnifies a small change in that direction.</p>
+<pre data-role="code" data-lang="python"><code>import numpy as np
+
+A = np.diag([1.0, 0.001])
+b = np.array([1.0, 0.0])
+b_perturbed = np.array([1.0, 0.001])
+x = np.linalg.solve(A, b)
+x_perturbed = np.linalg.solve(A, b_perturbed)
+
+relative_b_change = np.linalg.norm(b_perturbed - b) / np.linalg.norm(b)
+relative_x_change = np.linalg.norm(x_perturbed - x) / np.linalg.norm(x)
+print(f"Condition number: {np.linalg.cond(A):.0f}")
+print(f"Relative input change: {relative_b_change:.3f}")
+print(f"Relative solution change: {relative_x_change:.3f}")
+print(f"Change amplification: {relative_x_change / relative_b_change:.0f}x")</code></pre>
+<pre data-role="output"><code>Condition number: 1000
+Relative input change: 0.001
+Relative solution change: 1.000
+Change amplification: 1000x</code></pre>
+<p>The matrix has condition number 1,000. The input changes by 0.001 relative to its original length, while the solution changes by 1.000 relative to its original length: an amplification of 1,000 times. The numbers are computed for this specific system; the condition number is a general warning about the possible sensitivity of a problem.</p>
+
+<h2>Scaling and Geometry</h2>
+<p>Rescaling the second direction to the same size changes this example's matrix to the identity, whose condition number is 1. Why does that help? The matrix no longer shrinks one direction much more than another. Feature scaling can improve conditioning when features differ mostly in units.</p>
+<pre data-role="code" data-lang="python"><code>rescaled = np.eye(2)
+print(f"Condition after rescaling the small axis: {np.linalg.cond(rescaled):.0f}")</code></pre>
+<pre data-role="output"><code>Condition after rescaling the small axis: 1</code></pre>
+<p>But rescaling cannot make two nearly duplicate features independent. If two columns describe almost the same information, the matrix still has a weak direction even after each column is put on a similar scale. Poor units and redundant information are different causes of sensitivity.</p>
+
+<h2>In Production</h2>
+<p>In least-squares regression, inspecting the design matrix's condition number can reveal numerical sensitivity. Centering and scaling numeric columns may help when units cause the imbalance; removing or combining redundant features is a different decision. Avoid using the condition number as a score of predictive quality: it describes a numerical calculation, not how accurately a model predicts future data.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>Find the condition number of a diagonal system whose smaller direction is 0.01.
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>print(f"{np.linalg.cond(np.diag([1.0, 0.01])):.0f}")</code></pre>
+<pre data-role="output"><code>100</code></pre>
+</details>
+</li>
+<li>Does a condition number near 1 prove that a predictive model is accurate?
+<details><summary>Answer</summary><p>No. It suggests that solving this numerical system is not especially sensitive to relative input changes. Prediction accuracy depends on the data, model and task.</p></details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>What does a condition number compare?
+<details><summary>Answer</summary><p>The most stretched direction of a matrix with its least stretched direction.</p></details>
+</li>
+<li>What does a high condition number warn about?
+<details><summary>Answer</summary><p>Some small relative changes to the input may cause much larger relative changes in the numerical solution.</p></details>
+</li>
+<li>Does ordinary feature scaling remove the effect of nearly duplicate columns?
+<details><summary>Answer</summary><p>No. Scaling can correct differences in units, but near-redundant columns still create a weak direction.</p></details>
+</li>
+</ol>
+
+<h2>Get the Code</h2>
+<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/MLSeries/ConditionNumber/notebook/ConditionNumber.ipynb">ConditionNumber.ipynb</a>.</p>
+<h2>Summary</h2>
+<p>The condition number measures possible sensitivity of a numerical solution to relative changes in its input. Scaling can improve conditioning caused by mismatched units, but it cannot by itself remove redundancy or establish predictive quality.</p>
