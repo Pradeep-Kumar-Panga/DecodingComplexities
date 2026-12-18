@@ -1,0 +1,73 @@
+<!-- {"slug":"data-leakage-in-preprocessing","course":"machine-learning-a-to-z","date":"2026-12-18","labels":["Machine Learning"],"title":"Data Leakage","excerpt":"Spot how preprocessing can use information from a held-out test set and make an evaluation less independent than it appears."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Define data leakage as using information unavailable to a model at prediction time.</li>
+<li>Explain how fitting preprocessing on test data leaks information even without using test labels.</li>
+<li>Split data before fitting a transformation, then reuse it on held-out rows.</li>
+</ul>
+
+<h2>Information from the Wrong Time</h2>
+<p><b>Data leakage</b> happens when model training or evaluation uses information that would not be available at the time the model must make a prediction. A <b>test set</b> is a group of held-out examples reserved for evaluating the already-chosen model. If a fitted preparation step uses the test set to decide how to transform the features, then those test examples were not completely held out from the modeling process.</p>
+<p>Does leakage always mean that test labels were copied into the training data? No. Information about test-feature values can leak too. For example, a <b>scaler</b> learns statistics such as a mean and standard deviation. If it learns those statistics from both training and test rows, the fitted transformation depends on test data, even if the labels were never inspected.</p>
+
+<h2>Split Before Fitting a Transformation</h2>
+<p><code>StandardScaler</code> subtracts the fitted training mean and divides by the fitted training spread. In a fair conventional evaluation, fit that transformation on training rows only. Then apply the same fitted object to held-out rows. This preserves the question the test set is meant to answer: how does the training procedure perform on examples that did not influence it?</p>
+<p>How do we see the information cross the boundary? Compare the scaler learned from four training values with one learned after adding a held-out value of 100. The second scaler has already seen that test feature while learning its mean.</p>
+<pre data-role="code" data-lang="python"><code>import numpy as np
+from sklearn.preprocessing import StandardScaler
+
+X_train = np.array([[0.0], [1.0], [2.0], [3.0]])
+X_test = np.array([[100.0]])
+train_scaler = StandardScaler().fit(X_train)
+leaky_scaler = StandardScaler().fit(np.vstack([X_train, X_test]))
+print(f"Train-only mean: {train_scaler.mean_[0]:.1f}")
+print(f"Mean after fitting with test: {leaky_scaler.mean_[0]:.1f}")
+print(f"Test feature transformed with train-only stats: {train_scaler.transform(X_test)[0, 0]:.2f}")
+print(f"Test feature transformed with leaked stats: {leaky_scaler.transform(X_test)[0, 0]:.2f}")</code></pre>
+<pre data-role="output"><code>Train-only mean: 1.5
+Mean after fitting with test: 21.2
+Test feature transformed with train-only stats: 88.10
+Test feature transformed with leaked stats: 2.00</code></pre>
+<p>The training-only mean is 1.5. Including the test feature moves the learned mean to 21.2. As a result, that same test value becomes 88.10 under training-only statistics but 2.00 under the scaler that saw it. The second output is not evidence that the evaluation improved; it shows that the held-out input changed the preprocessing rule.</p>
+
+<h2>A Careful Interpretation</h2>
+<p>Why not claim that every such mistake makes the score higher? Because leakage can change the evaluation in different ways; this example demonstrates contamination of a fitted transformation, not a guaranteed direction or size of metric change. The general rule is about the boundary: if the evaluation is supposed to simulate future examples not yet seen, do not use their distribution to fit the transformation.</p>
+<p>In some specialized settings, a system may deliberately adapt to an unlabeled batch of future inputs. That is a different evaluation design and must be described as such; it is not the ordinary “fit on training, assess on untouched test” setup.</p>
+
+<h2>In Production</h2>
+<p>Split the rows first. Fit every learned transformation—such as scaling, imputation or category discovery—using only the appropriate training rows, then reuse the fitted transformation on validation, test and future inputs. A chronological or grouped problem may also require splitting by time or by entity so related examples do not cross the boundary. The split must reflect what information will actually exist when predictions are made.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>What number does the train-only scaler learn as its mean?
+<details><summary>Answer</summary><p>1.5, computed from the four training features only.</p></details>
+</li>
+<li>Apply the training-fitted scaler to a future value of 4. Does this refit it?
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>future_value = train_scaler.transform(np.array([[4.0]]))
+print(f"Transformed: {future_value[0, 0]:.2f}")
+print(f"Fitted mean remains: {train_scaler.mean_[0]:.1f}")</code></pre>
+<pre data-role="output"><code>Transformed: 2.24
+Fitted mean remains: 1.5</code></pre>
+</details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>When should a scaler learn its statistics in an ordinary held-out evaluation?
+<details><summary>Answer</summary><p>From the training set only, before it transforms held-out rows.</p></details>
+</li>
+<li>Can a transformation leak information without reading target labels?
+<details><summary>Answer</summary><p>Yes. Fitting its statistics on held-out feature values lets those examples influence the transformation.</p></details>
+</li>
+<li>Does this example prove leakage always increases a metric?
+<details><summary>Answer</summary><p>No. It demonstrates that the test features changed the fitted scaler; the direction and size of any metric effect depend on the task.</p></details>
+</li>
+</ol>
+
+<h2>Get the Code</h2>
+<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/MLSeries/DataLeakage/notebook/DataLeakage.ipynb">DataLeakage.ipynb</a>.</p>
+<h2>Summary</h2>
+<p>Leakage is information crossing the boundary of what should be known during training or evaluation. Split first, fit preprocessing on training data only, and reuse those fitted transformations for held-out and future examples.</p>

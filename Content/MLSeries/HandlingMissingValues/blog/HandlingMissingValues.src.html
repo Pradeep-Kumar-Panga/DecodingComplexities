@@ -1,0 +1,79 @@
+<!-- {"slug":"handling-missing-values","course":"machine-learning-a-to-z","date":"2026-12-18","labels":["Machine Learning"],"title":"Handling Missing Values","excerpt":"Compare dropping incomplete rows with filling missing values, and see how either choice can distort the data a model learns from."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Explain what dropping incomplete rows and imputing missing values each do.</li>
+<li>Check whether missingness is concentrated in part of a dataset.</li>
+<li>Choose a missing-value strategy based on what the data collection process means.</li>
+</ul>
+
+<h2>Missing Is Not a Number</h2>
+<p>A blank in a dataset is not automatically a zero. Zero may be a real measurement, while a missing value says that the measurement is unavailable. Some data tools represent a missing number as <code>NaN</code>; the reason for the absence is usually not encoded in that marker. <b>Handling missing values</b> means deciding what to do with rows or cells that cannot be used directly by a model.</p>
+<p>Why not simply remove every row with a blank? Because the rows that remain may no longer represent the population you care about. If high readings are more likely to go missing, removing incomplete rows leaves mostly low readings. On the other hand, filling every blank with one typical value has its own cost: it invents measurements and can make a group of distinct people look identical.</p>
+
+<h2>Two Choices, Two Assumptions</h2>
+<p><b>Dropping incomplete rows</b> is called complete-case analysis: keep the rows with observed values and exclude the rest from the calculation or model. It is straightforward, but it is safest only when the lost rows are few and their absence does not systematically change the question you are answering.</p>
+<p><b>Imputation</b> replaces an unavailable value with an estimate, such as the mean or median of observed training values. It keeps the row available, but the estimate is not the person's true measurement. Why can a mean-filled column become misleading? Every missing row gets the same replacement, which reduces spread and may hide a pattern in which certain kinds of values go missing more often.</p>
+
+<h2>Worked Example: A Sensor That Misses High Readings</h2>
+<p>Here is a deliberately small synthetic sensor log. We know the complete values because this is a simulation. The readings in a higher-reading segment are missing more often, a pattern that can bias analysis if we drop rows. In real data, you generally do not know the hidden values; this example lets us compare a strategy with a known reference.</p>
+<run>
+import numpy as np
+import pandas as pd
+
+complete = np.array([10, 12, 14, 16, 30, 32, 34, 36], dtype=float)
+segments = np.array(["Lower"] * 4 + ["Higher"] * 4)
+observed = complete.copy()
+observed[5:] = np.nan
+reading = pd.Series(observed)
+
+print(f"Known complete synthetic mean: {complete.mean():.2f}")
+print(f"Observed mean after dropping missing: {reading.dropna().mean():.2f}")
+print(f"Rows retained after drop: {reading.notna().sum()}/{len(reading)}")
+for segment in ["Lower", "Higher"]:
+    mask = segments == segment
+    print(f"{segment} segment missing: {np.isnan(observed[mask]).sum()}/{mask.sum()}")
+</run>
+<p>The complete synthetic mean is 23.00, but the observed mean after dropping missing rows is 16.40. Only 5 of 8 rows remain. Missingness is not evenly distributed: none of the lower-segment values are missing, while 3 of 4 higher-segment values are. Dropping rows has hidden much of the higher segment.</p>
+<p>What if we fill each blank with the observed mean? That keeps all eight rows, but it does not recover the three true readings. It places three artificial values at the same point and leaves the overall mean at the observed mean.</p>
+<run>
+mean_imputed = reading.fillna(reading.mean())
+print(f"Mean after mean imputation: {mean_imputed.mean():.2f}; rows retained: {mean_imputed.notna().sum()}/{len(reading)}")
+print("Imputed values:", mean_imputed[reading.isna()].tolist())
+</run>
+<p>The output shows the trade-off: imputation retains the rows, but each replacement is 16.4 rather than the hidden 32, 34 or 36. Mean imputation is not a magic way to reconstruct missing observations.</p>
+
+<h2>In Production</h2>
+<p>First investigate why the value is missing. A broken sensor, a skipped survey question and a measurement that is not applicable have different meanings. Choose a rule that fits that process, and fit any statistical replacement using training data only; then reuse that fitted rule on later data. If a separate missingness indicator is useful, that is an explicit modeling decision, not a substitute for understanding how the blank was produced.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>What fraction of higher-segment readings are missing?
+<details><summary>Answer</summary><p>Three of four higher-segment readings are missing, or 75%. Missingness is concentrated in that segment.</p></details>
+</li>
+<li>Fill the missing readings with the median of observed readings. How many rows remain?
+<details><summary>Answer</summary>
+<run>
+median_imputed = reading.fillna(reading.median())
+print(f"Rows retained: {median_imputed.notna().sum()}/{len(reading)}")
+print("Imputed values:", median_imputed[reading.isna()].tolist())
+</run>
+</details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>What is complete-case analysis?
+<details><summary>Answer</summary><p>Dropping rows with missing values for the calculation or model being run.</p></details>
+</li>
+<li>Does mean imputation tell you what each person's missing value really was?
+<details><summary>Answer</summary><p>No. It fills in a chosen estimate and may conceal the variation or pattern that the missing values represent.</p></details>
+</li>
+<li>What should guide your choice between dropping and filling?
+<details><summary>Answer</summary><p>How and why values became missing, how much is missing, and how that pattern relates to the observations and the question.</p></details>
+</li>
+</ol>
+
+<h2>Summary</h2>
+<p>Dropping incomplete rows can remove a biased subset; imputing can retain rows while replacing real variation with an estimate. Inspect the missingness and understand its cause before choosing either strategy.</p>

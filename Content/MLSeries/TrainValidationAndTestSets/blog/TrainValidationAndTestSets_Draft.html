@@ -1,0 +1,104 @@
+<!-- {"slug":"train-validation-and-test-sets","course":"machine-learning-a-to-z","date":"2026-12-18","labels":["Machine Learning"],"title":"Train, Validation and Test Sets","excerpt":"Split data into training, validation and test sets, then choose a model without using the data reserved for final evaluation."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Explain the different jobs of the training, validation and test sets.</li>
+<li>Fit candidates on training data and use validation error to choose between them.</li>
+<li>Evaluate the chosen model on test data without using the test result to make model choices.</li>
+</ul>
+
+<h2>One Dataset, Three Jobs</h2>
+<p>Suppose a model predicts the price of a house from its floor area. Each row gives the model an input, the area, and a <b>label</b>, the actual sale price. <b>Fitting</b> means using examples and their labels to set the model's parameters, such as the slope and intercept of a line. To judge how well the model <b>generalizes</b> (makes predictions on new examples), we need rows that did not influence it.</p>
+<table>
+<thead><tr><th scope="col">Set</th><th scope="col">Job</th><th scope="col">What the labels are used for</th></tr></thead>
+<tbody>
+<tr><th scope="row">Training</th><td>Fit candidate models.</td><td>Learn each candidate's parameters.</td></tr>
+<tr><th scope="row">Validation</th><td>Choose among candidates.</td><td>Score candidates and decide which to keep.</td></tr>
+<tr><th scope="row">Test</th><td>Evaluate the chosen model.</td><td>Score the final choice after all model decisions are fixed.</td></tr>
+</tbody>
+</table>
+<p>If the model never fitted on validation rows, why not report its validation score as the final result? Because validation still influenced <em>which</em> model we chose. If we try many candidates, some may look good partly by chance on those particular rows. A separate test set gives us a check that played no part in that choice.</p>
+
+<h2>Worked Example: Predicting House Prices</h2>
+<p>Compare a <b>baseline</b>, a simple reference that predicts the median training price for every house, with <b>linear regression</b>, which fits a line relating price to area. Score both with <a href="/courses/machine-learning-a-to-z/mae-and-rmse">mean absolute error (MAE)</a>: for each house, take the size of the difference between its predicted and actual price, then average the differences. Lower is better, and the error has the same units as the price.</p>
+<p>Why set the scoring rule before looking at either result? It makes the choice explicit: keep the candidate with the lower validation MAE, then measure that same fitted candidate on the test set. The test score does not get a vote.</p>
+
+<h2>Code: Split, Fit, Choose, Test</h2>
+<p>NumPy generates synthetic house sizes and prices, in thousands of currency units. scikit-learn splits the rows and fits the candidates. Split the row indices so each area stays paired with its price. Why is the split done in two calls? <code>train_test_split</code> returns two groups at a time: set aside test rows first, then split the rest into training and validation rows. The random seeds make this example repeatable.</p>
+<pre data-role="code" data-lang="python"><code>import numpy as np
+from sklearn.dummy import DummyRegressor
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import mean_absolute_error
+from sklearn.model_selection import train_test_split
+
+rng = np.random.default_rng(42)
+size = rng.uniform(40, 140, 200)
+X = size.reshape(-1, 1)
+y = 20 + 3 * size + rng.normal(0, 10, len(size))
+
+remaining, test = train_test_split(np.arange(len(y)), test_size=40, random_state=0)
+train, validation = train_test_split(remaining, test_size=40, random_state=1)
+print(f"Train: {len(train)}, validation: {len(validation)}, test: {len(test)}")</code></pre>
+<pre data-role="output"><code>Train: 120, validation: 40, test: 40</code></pre>
+<p>Each candidate learns from the same 120 training rows. Both predict prices for the same 40 validation houses, so the comparison uses the same cases. No candidate's parameters are fitted on the validation rows.</p>
+<pre data-role="code" data-lang="python"><code>models = {
+    "Median baseline": DummyRegressor(strategy="median"),
+    "Linear regression": LinearRegression(),
+}
+validation_mae = {}
+for name, model in models.items():
+    model.fit(X[train], y[train])
+    predictions = model.predict(X[validation])
+    validation_mae[name] = mean_absolute_error(y[validation], predictions)
+    print(f"{name} validation MAE: {validation_mae[name]:.2f}")
+
+winner = min(validation_mae, key=validation_mae.__getitem__)
+print(f"Selected: {winner}")</code></pre>
+<pre data-role="output"><code>Median baseline validation MAE: 83.18
+Linear regression validation MAE: 7.41
+Selected: Linear regression</code></pre>
+<p>Linear regression wins on validation: its MAE is 7.41 thousand, versus 83.18 thousand for the median baseline. Only now do we score the winner on the 40 test houses.</p>
+<pre data-role="code" data-lang="python"><code>test_predictions = models[winner].predict(X[test])
+test_mae = mean_absolute_error(y[test], test_predictions)
+print(f"Test MAE: {test_mae:.2f}")</code></pre>
+<pre data-role="output"><code>Test MAE: 6.95</code></pre>
+<p>The final MAE on these held-out houses is 6.95 thousand. That it is slightly lower than the validation MAE does not mean the model improved: its parameters did not change, but the houses did. This is an estimate on synthetic data from one split, not a promise about real house prices.</p>
+
+<h2>In Production</h2>
+<p>Suppose you train a model today to predict future sale prices. Is a random split still a good test? Not if it lets the model train on sales recorded after some of the sales it is supposed to predict. It could learn from a later market that would not have been known at prediction time. Use older sales for training, a later period for validation, and the newest period for testing so the evaluation follows the order in which information actually becomes available.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>Check that no row belongs to more than one set and that every row is used.
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>train_rows, validation_rows, test_rows = set(train), set(validation), set(test)
+assert train_rows.isdisjoint(validation_rows)
+assert train_rows.isdisjoint(test_rows)
+assert validation_rows.isdisjoint(test_rows)
+assert train_rows | validation_rows | test_rows == set(range(len(y)))
+print("Every row belongs to exactly one set.")</code></pre>
+<pre data-role="output"><code>Every row belongs to exactly one set.</code></pre>
+</details>
+</li>
+<li>After seeing the test score, a teammate suggests trying another model and keeping whichever scores better on the same test rows. What changed about the test set's role?
+<details><summary>Answer</summary><p>It became another validation set because its results now influence the choice. Compare candidates on validation data. If the original test results already guided decisions, reserve a fresh untouched test set for the final estimate.</p></details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>Which labels can the linear regression use to fit its slope and intercept?
+<details><summary>Answer</summary><p>Only training labels. Validation and test labels are used to score predictions, not fit the candidates.</p></details>
+</li>
+<li>Which error should determine the winner when lower MAE is the agreed rule?
+<details><summary>Answer</summary><p>Validation MAE. Compare the candidates on the same validation rows.</p></details>
+</li>
+<li>When can you use test labels to score the model?
+<details><summary>Answer</summary><p>After the model and evaluation rule are fixed, without using the result to revise either.</p></details>
+</li>
+</ol>
+
+<h2>Get the Code</h2>
+<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/MLSeries/TrainValidationAndTestSets/notebook/TrainValidationAndTestSets.ipynb">TrainValidationAndTestSets.ipynb</a>.</p>
+<h2>Summary</h2>
+<p>Fit each candidate on the training set, choose among them using the validation set, and assess the chosen model on the test set. A row is not truly held out for final evaluation if its score has already shaped your decisions.</p>
