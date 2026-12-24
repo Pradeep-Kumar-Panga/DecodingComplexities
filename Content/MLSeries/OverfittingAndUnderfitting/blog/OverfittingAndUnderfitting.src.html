@@ -1,0 +1,110 @@
+<!-- {"slug":"overfitting-and-underfitting","course":"machine-learning-a-to-z","date":"2026-12-23","labels":["Machine Learning"],"title":"Overfitting and Underfitting","excerpt":"Tell overfitting from underfitting by comparing training and validation errors as a model becomes more flexible."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Tell underfitting from overfitting by comparing training and validation error.</li>
+<li>Explain why training error alone hides a model that memorizes noise.</li>
+<li>Use model flexibility and validation error together to choose a better fit.</li>
+</ul>
+
+<h2>Two Ways a Model Misses the Pattern</h2>
+<p>Every dataset mixes a real underlying relationship, called the <b>signal</b>, with random variation, called <b>noise</b>. A model's job is to capture the signal so it predicts accurately on new examples. <b>Underfitting</b> happens when a model is too rigid to capture the signal, leaving high error on both training and validation rows. <b>Overfitting</b> happens when a model is so flexible that it bends to fit random noise in the training rows, achieving low training error while performing poorly on held-out validation rows.</p>
+<p>If a model reaches near-zero error on the training rows, has it learned the problem well? Not necessarily. Training error only measures how closely the curve passes through the examples it already saw. A flexible curve can memorize every bump in a small training set and swing wildly between points.</p>
+
+<h2>Worked Example: Comparing Polynomial Degrees</h2>
+<p>To vary flexibility smoothly on one feature <code>x</code>, we use <b>polynomial regression</b> as a supporting tool: we build power columns <code>x, x^2, ..., x^d</code> up to a chosen <b>degree</b> <code>d</code> and fit a linear model to them (<code>y_hat = w0 + w1 * x + ... + wd * x^d</code>), so higher degrees allow more bends. We generate 25 synthetic points from a noisy sine wave, keep endpoints <code>x = 0.0</code> and <code>x = 1.0</code> in the 16 training rows, and place 9 interior points in the validation set (see <a href="/courses/machine-learning-a-to-z/train-validation-and-test-sets">train, validation and test sets</a>) so validation measures predicting between training points rather than beyond them. Using scikit-learn's <code>PolynomialFeatures</code> (to build power columns) inside <code>make_pipeline</code> (see <a href="/courses/machine-learning-a-to-z/pipelines">pipelines</a>) with <code>LinearRegression</code>, we fit degrees 1, 3, and 12 and score each with <a href="/courses/machine-learning-a-to-z/mae-and-rmse">root mean squared error (RMSE)</a> via <code>root_mean_squared_error</code>.</p>
+<p>Why vary only the polynomial degree here? Changing one setting keeps the training data and scoring metric fixed, so differences in error come from how flexible the model is allowed to be.</p>
+<run>
+import numpy as np
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import root_mean_squared_error
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import PolynomialFeatures
+
+rng = np.random.default_rng(42)
+x = np.linspace(0.0, 1.0, 25)
+y = np.sin(2 * np.pi * x) + rng.normal(0, 0.25, len(x))
+X = x.reshape(-1, 1)
+
+# Train/validation split
+X_int_train, X_val, y_int_train, y_val = train_test_split(
+    X[1:-1], y[1:-1], test_size=9, random_state=5
+)
+X_train = np.vstack([X[[0]], X_int_train, X[[-1]]])
+y_train = np.concatenate([y[[0]], y_int_train, y[[-1]]])
+
+models = {}
+for degree in [1, 3, 12]:
+    model = make_pipeline(PolynomialFeatures(degree), LinearRegression())
+    model.fit(X_train, y_train)
+    models[degree] = model
+    train_rmse = root_mean_squared_error(y_train, model.predict(X_train))
+    val_rmse = root_mean_squared_error(y_val, model.predict(X_val))
+    print(f"Degree {degree:>2}: train RMSE = {train_rmse:.3f}, validation RMSE = {val_rmse:.3f}")
+</run>
+<p>The degree-1 line underfits: both training RMSE (0.514) and validation RMSE (0.495) are high because a straight line cannot bend with the wave. The degree-3 curve drops both errors to 0.256 on training and 0.152 on validation. The degree-12 curve pushes training RMSE even lower to 0.157, yet validation RMSE jumps to 0.698 because the curve oscillates sharply between training points.</p>
+<plot name="curves" alt="Three fitted polynomial curves over training and validation points across x from 0 to 1. Degree 1 is a straight line missing the wave, degree 3 follows the wave closely, and degree 12 bends between training points and misses validation points." caption="Degree 1 underfits, degree 3 tracks the underlying wave, and degree 12 overfits the training noise and swings between training points.">
+import matplotlib.pyplot as plt
+
+# Plot fitted curves
+x_grid = np.linspace(0.0, 1.0, 300).reshape(-1, 1)
+fig, ax = plt.subplots()
+ax.scatter(X_train, y_train, color="#0a7ea8", label="Training points", zorder=3)
+ax.scatter(X_val, y_val, color="#f97316", marker="s", label="Validation points", zorder=3)
+
+styles = [
+    (1, "#64748b", "--", "Degree 1 (underfit)"),
+    (3, "#16a34a", "-", "Degree 3 (good fit)"),
+    (12, "#dc2626", ":", "Degree 12 (overfit)"),
+]
+for degree, colour, ls, label in styles:
+    ax.plot(x_grid, models[degree].predict(x_grid), color=colour, ls=ls, lw=2, label=label)
+
+ax.set_ylim(-2.1, 1.6)
+ax.set_xlabel("x")
+ax.set_ylabel("y")
+ax.legend(loc="upper right", fontsize=9)
+</plot>
+
+<h2>Reading the Error Gap</h2>
+<p>Notice the pattern across the three models. As flexibility grows, training error tends to fall or stay flat because a more flexible model has at least as much freedom to match training points. Validation error behaves differently: it drops while the model learns missing signal, then rises once extra flexibility starts chasing noise.</p>
+<p>Does a small gap between training and validation error automatically mean the fit is good? No. For the degree-1 line, training RMSE (0.514) and validation RMSE (0.495) are close, yet both are poor because the model underfits. Compare the absolute size of both errors alongside the gap between them.</p>
+
+<h2>In Production</h2>
+<p>In production, an overfit model looks impressive in offline training reports and fails quietly on real traffic, especially when live inputs fall slightly outside the combinations seen during training. An underfit model fails steadily everywhere, including on training data, so adding more training rows alone rarely fixes it. Track validation performance alongside training error, and match model complexity to what the data supports rather than picking the lowest training score.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>Fit a degree-5 polynomial on the same <code>X_train</code> and <code>y_train</code>, then print its training and validation RMSE. Does it beat degree 3 on validation?
+<details><summary>Answer</summary>
+<run>
+model_5 = make_pipeline(PolynomialFeatures(5), LinearRegression())
+model_5.fit(X_train, y_train)
+train_5 = root_mean_squared_error(y_train, model_5.predict(X_train))
+val_5 = root_mean_squared_error(y_val, model_5.predict(X_val))
+print(f"Degree 5: train RMSE = {train_5:.3f}, validation RMSE = {val_5:.3f}")
+</run>
+<p>Training RMSE drops to 0.191, but validation RMSE rises to 0.246, worse than degree 3 (0.152). Extra flexibility already begins overfitting this small training set.</p>
+</details>
+</li>
+<li>A model scores 0.02 error on training data and 0.45 on validation data. Is this underfitting or overfitting, and why?
+<details><summary>Answer</summary><p>Overfitting. Training error is very low while validation error is much higher, showing the model memorized patterns specific to the training set that do not hold on unseen rows.</p></details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>Why can training error keep dropping even as a model gets worse on new data?
+<details><summary>Answer</summary><p>More flexible models can bend to fit random noise in the training rows, lowering training error while hurting predictions elsewhere.</p></details>
+</li>
+<li>What error pattern indicates underfitting?
+<details><summary>Answer</summary><p>High error on both the training set and the validation set, because the model is too simple to capture the signal.</p></details>
+</li>
+<li>Why is a small gap between training and validation error not enough by itself?
+<details><summary>Answer</summary><p>An underfitting model can have similar training and validation errors when both errors are unacceptably high.</p></details>
+</li>
+</ol>
+
+<h2>Summary</h2>
+<p>Underfitting happens when a model is too rigid to capture the signal, leaving both training and validation errors high. Overfitting happens when a model fits training noise, driving training error down while validation error climbs. Compare training and validation error together to find a model that generalizes.</p>

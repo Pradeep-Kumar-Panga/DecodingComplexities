@@ -1,0 +1,134 @@
+<!-- {"slug":"hyperparameter-tuning","course":"machine-learning-a-to-z","date":"2026-12-23","labels":["Machine Learning"],"title":"Hyperparameter Tuning","excerpt":"Choose model hyperparameters systematically using cross-validation on training data before touching the final test set."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Distinguish model parameters learned during fitting from hyperparameters set beforehand.</li>
+<li>Run <code>GridSearchCV</code> over a pipeline parameter grid using cross-validation on training data.</li>
+<li>Evaluate the chosen configuration once on a held-out test set without leaking test feedback.</li>
+</ul>
+
+<h2>Parameters vs. Hyperparameters</h2>
+<p>Every model involves two kinds of numbers. <b>Parameters</b> are learned automatically from the training data during <code>fit</code>, such as the weights and intercept of a regression line. <b>Hyperparameters</b> are configuration choices set <em>before</em> fitting begins, such as the degree of a <a href="/courses/machine-learning-a-to-z/overfitting-and-underfitting">polynomial regression</a> (a linear model fitted to power columns up to degree <code>d</code>) or the penalty strength <code>alpha</code> in <a href="/courses/machine-learning-a-to-z/ridge-regularization">Ridge regression</a>.</p>
+<p>Why can't <code>fit</code> learn hyperparameters on the training set the same way it learns parameters? Because on the training set alone, the setting with the most freedom (high polynomial degree and near-zero penalty) tends to achieve the lowest training error by memorizing noise. Hyperparameters must be judged on held-out validation data instead.</p>
+
+<h2>Worked Example: Tuning Degree and Alpha with GridSearchCV</h2>
+<p><b>Grid search</b> tests every combination of candidate hyperparameter values you list. To score each combination reliably without touching the final test set, <b>cross-validation</b> (see <a href="/courses/machine-learning-a-to-z/cross-validation">cross-validation</a>) splits the training data into <code>k</code> folds, fits the pipeline on <code>k - 1</code> folds and scores on the remaining fold in rotation, and averages the <code>k</code> fold scores.</p>
+<p>Generate 35 noisy sine points, keeping the endpoints in the 26 training rows and holding out 9 interior points as a final test set (see <a href="/courses/machine-learning-a-to-z/train-validation-and-test-sets">train, validation and test sets</a>). Chain <code>PolynomialFeatures(include_bias=False)</code>, <code>StandardScaler</code>, and <code>Ridge</code> inside <code>make_pipeline</code> (see <a href="/courses/machine-learning-a-to-z/pipelines">pipelines</a>), then pass the candidate dictionary to scikit-learn's <code>GridSearchCV</code> using 5-fold <code>KFold</code> cross-validation.</p>
+<p>Notice that we pass <code>scoring="neg_root_mean_squared_error"</code> and negate the returned scores with a minus sign (<code>-search.best_score_</code>). Why? Scikit-learn scorers follow the rule that larger numbers are better, so error metrics are returned as negative values and negating them recovers ordinary positive RMSE. And why prefix the keys in <code>param_grid</code> with <code>polynomialfeatures__</code> and <code>ridge__</code>? Inside a pipeline, double underscores route each setting to the matching step.</p>
+<run>
+import numpy as np
+from sklearn.linear_model import Ridge
+from sklearn.metrics import root_mean_squared_error
+from sklearn.model_selection import GridSearchCV, KFold, train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+
+rng = np.random.default_rng(42)
+x = np.linspace(0.0, 1.0, 35)
+y = np.sin(2 * np.pi * x) + rng.normal(0, 0.30, len(x))
+X = x.reshape(-1, 1)
+
+# Train/test split
+X_int_train, X_test, y_int_train, y_test = train_test_split(
+    X[1:-1], y[1:-1], test_size=9, random_state=2
+)
+X_train = np.vstack([X[[0]], X_int_train, X[[-1]]])
+y_train = np.concatenate([y[[0]], y_int_train, y[[-1]]])
+
+degrees = [1, 3, 6, 10]
+alphas = [0.001, 0.01, 0.1, 1.0, 10.0]
+pipeline = make_pipeline(
+    PolynomialFeatures(include_bias=False),
+    StandardScaler(),
+    Ridge(),
+)
+param_grid = {
+    "polynomialfeatures__degree": degrees,
+    "ridge__alpha": alphas,
+}
+cv = KFold(n_splits=5, shuffle=True, random_state=0)
+
+search = GridSearchCV(
+    pipeline,
+    param_grid=param_grid,
+    cv=cv,
+    scoring="neg_root_mean_squared_error",
+)
+search.fit(X_train, y_train)
+
+n_combos = len(search.cv_results_["params"])
+n_fits = n_combos * cv.get_n_splits()
+print(f"Combinations tested: {n_combos} ({n_fits} pipeline fits across {cv.get_n_splits()} folds)")
+print("Best hyperparameters:", search.best_params_)
+print(f"Best 5-fold CV RMSE: {-search.best_score_:.3f}")
+test_rmse = root_mean_squared_error(y_test, search.predict(X_test))
+print(f"Final test RMSE: {test_rmse:.3f}")
+</run>
+<p>Across the 20 combinations (100 pipeline fits across 5 folds), <code>GridSearchCV</code> selects <code>polynomialfeatures__degree = 6</code> with <code>ridge__alpha = 0.01</code>, reaching a 5-fold CV RMSE of 0.276. Once that selection is fixed, scoring <code>search.predict(X_test)</code> on the 9 held-out test rows gives a test RMSE of 0.363.</p>
+<plot name="grid-search" alt="Line chart of 5-fold cross-validation RMSE against ridge alpha on a log scale for polynomial degrees 1, 3, 6, and 10. Degree 1 stays flat near 0.50; degree 6 dips lowest at alpha=0.01 (0.276) before climbing as alpha grows; degree 10 is higher at alpha=0.001 (0.346), dips at alpha=0.01 (0.313), and climbs again." caption="5-fold CV RMSE across ridge alpha for four polynomial degrees. Degree 1 underfits everywhere, degree 10 overfits at small alpha, and degree 6 with alpha=0.01 reaches the lowest CV RMSE (0.276).">
+import matplotlib.pyplot as plt
+
+# Plot CV scores
+results = search.cv_results_
+fig, ax = plt.subplots()
+styles = [
+    (1, "#64748b", "--", "o"),
+    (3, "#0a7ea8", "-", "s"),
+    (6, "#16a34a", "-", "^"),
+    (10, "#dc2626", ":", "D"),
+]
+for deg, colour, ls, marker in styles:
+    mask = [p["polynomialfeatures__degree"] == deg for p in results["params"]]
+    a_vals = [p["ridge__alpha"] for p, keep in zip(results["params"], mask) if keep]
+    rmses = [-s for s, keep in zip(results["mean_test_score"], mask) if keep]
+    ax.plot(a_vals, rmses, color=colour, ls=ls, marker=marker, lw=2, label=f"degree = {deg}")
+
+ax.set_xscale("log")
+ax.set_xlabel("ridge__alpha (log scale)")
+ax.set_ylabel("5-fold CV RMSE")
+ax.legend(loc="upper left", fontsize=9)
+</plot>
+
+<h2>Search Strategies and Budget</h2>
+<p>Grid search checks every combination in your list, which works well for two or three hyperparameters with a handful of values. With many hyperparameters or wide value lists, multiplying the choices quickly explodes into a grid that takes far too long to fit. In those cases, <b>randomized search</b> (<code>RandomizedSearchCV</code> in scikit-learn) samples a fixed budget of random combinations and often finds strong settings in a fraction of the time.</p>
+<p>Why does checking more combinations not automatically make the final model better? Testing hundreds of combinations against the same cross-validation folds can overfit the validation folds themselves, picking a lucky combination that happened to suit those splits. Keep grids focused on sensible ranges and always save an untouched test set for the final check.</p>
+
+<h2>In Production</h2>
+<p>Put the entire preprocessing and model pipeline inside <code>GridSearchCV</code> rather than scaling features before the search. Tuning on pre-scaled training data leaks validation-fold statistics into every fold score. Also check whether the winning configuration trades a tiny CV gain for noticeably slower inference or higher memory when deployment latency budgets are tight.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>Print all 20 combinations and their 5-fold CV RMSE sorted from best to worst.
+<details><summary>Answer</summary>
+<run>
+results = search.cv_results_
+rows = sorted(
+    zip(-results["mean_test_score"], results["params"]),
+    key=lambda item: item[0],
+)
+for rmse, params in rows:
+    print(f"CV RMSE = {rmse:.3f} | {params}")
+</run>
+<p><code>degree=6, alpha=0.01</code> leads at 0.276, closely followed by <code>degree=3, alpha=0.001</code> (0.283) and <code>degree=6, alpha=0.001</code> (0.286), while degree-1 models and heavily regularized models sit near 0.50.</p>
+</details>
+</li>
+<li>You run <code>GridSearchCV</code> on the entire dataset without holding out a test split, then report the best CV score as your expected performance on unseen data. What can go wrong?
+<details><summary>Answer</summary><p>Selecting the winner across many combinations optimizes against those exact CV folds, which can make the winning CV score optimistic compared to an untouched test set.</p></details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>What is the difference between a parameter and a hyperparameter?
+<details><summary>Answer</summary><p>Parameters are learned from training data during <code>fit</code>; hyperparameters are settings chosen before fitting to control how learning behaves.</p></details>
+</li>
+<li>Why must <code>GridSearchCV</code> run only on the training split rather than the full dataset including test rows?
+<details><summary>Answer</summary><p>If test rows participate in hyperparameter selection, they are no longer an independent final check of generalization.</p></details>
+</li>
+<li>When would you choose randomized search over grid search?
+<details><summary>Answer</summary><p>When there are many hyperparameters or wide ranges, so testing every combination in a full grid becomes too expensive.</p></details>
+</li>
+</ol>
+
+<h2>Summary</h2>
+<p>Hyperparameters control how a model learns and cannot be chosen from training error alone. Put preprocessing and the estimator inside a pipeline, search candidate settings with cross-validation on training data, and evaluate the winning configuration once on a held-out test set.</p>

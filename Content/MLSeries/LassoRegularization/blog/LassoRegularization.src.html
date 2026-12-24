@@ -1,0 +1,111 @@
+<!-- {"slug":"lasso-regularization","course":"machine-learning-a-to-z","date":"2026-12-23","labels":["Machine Learning","Mathematics"],"title":"Lasso Regularization","excerpt":"Use an L1 penalty to shrink regression weights, which can drive irrelevant features to exact zero for feature selection."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Contrast the L1 absolute-weight penalty in Lasso with the L2 squared penalty in Ridge.</li>
+<li>Use Lasso in scikit-learn to shrink weights, set weak features to exact zero when the penalty is strong enough, and inspect non-zero weights.</li>
+<li>Explain when Lasso's sparse solutions help and where they become unstable.</li>
+</ul>
+
+<h2>An L1 Penalty Drives Weights to Zero</h2>
+<p><b>Lasso regression</b> (short for Least Absolute Shrinkage and Selection Operator, also called <b>L1 regularization</b>) adds <code>alpha</code> times the sum of absolute weights, <code>alpha * sum(|w|)</code>, to the training loss. Unlike <a href="/courses/machine-learning-a-to-z/ridge-regularization">Ridge regression</a>, which squares each weight, Lasso penalizes weight size linearly down to zero.</p>
+<p>Why does changing <code>w^2</code> to <code>|w|</code> turn tiny weights into exact zeros? With <code>w^2</code>, once a weight is already small, squaring it makes the penalty tiny, so it pulls very weakly toward zero. With <code>|w|</code>, the pull toward zero stays constant in slope regardless of how small the weight gets, so weak features can reach exact zero and drop out, depending on the data and <code>alpha</code>. A model with many exact-zero weights is called <b>sparse</b>, giving Lasso built-in <b>feature selection</b>.</p>
+
+<h2>Worked Example: Finding 3 Real Features Out of 8</h2>
+<p>We generate 120 rows with 8 standard-normal input features, where only the first 3 actually drive the target (with true weights 3.5, -2.0, and 1.5) and the remaining 5 are pure noise (true weight 0). We split 90 rows for training and 30 for validation, compare <code>Ridge(alpha=0.1)</code> against <code>Lasso</code> across four <code>alpha</code> values, and count how many weights remain non-zero. Note that scikit-learn's <code>Lasso</code> divides squared error by <code>2 * n_samples</code> before adding <code>alpha * sum(|w|)</code>, whereas <code>Ridge</code> adds <code>alpha * sum(w^2)</code> to unscaled squared error, so the same numeric <code>alpha</code> value applies different penalty strengths across the two classes.</p>
+<p>Why include <code>StandardScaler</code> inside the <a href="/courses/machine-learning-a-to-z/pipelines">pipeline</a> here too, even when features were sampled from the same range? In real datasets, features differ in units, and scaling ensures Lasso's <code>|w|</code> penalty treats every feature fairly.</p>
+<run>
+import numpy as np
+from sklearn.linear_model import Lasso, Ridge
+from sklearn.metrics import root_mean_squared_error
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+
+rng = np.random.default_rng(42)
+X = rng.normal(0, 1, size=(120, 8))
+true_weights = np.array([3.5, -2.0, 1.5, 0.0, 0.0, 0.0, 0.0, 0.0])
+y = X @ true_weights + rng.normal(0, 0.5, len(X))
+
+X_train, X_val, y_train, y_val = train_test_split(
+    X, y, test_size=30, random_state=0
+)
+
+ridge = make_pipeline(StandardScaler(), Ridge(alpha=0.1)).fit(X_train, y_train)
+ridge_w = ridge.named_steps["ridge"].coef_
+ridge_val = root_mean_squared_error(y_val, ridge.predict(X_val))
+print(
+    f"Ridge alpha=0.10 | non-zero={int(np.sum(ridge_w != 0))}/8 "
+    f"| val RMSE={ridge_val:.3f} | weights={np.round(ridge_w, 3).tolist()}"
+)
+
+lasso_weights = {}
+for alpha in [0.01, 0.1, 0.5, 1.5]:
+    lasso = make_pipeline(StandardScaler(), Lasso(alpha=alpha, max_iter=10000))
+    lasso.fit(X_train, y_train)
+    w = lasso.named_steps["lasso"].coef_
+    # Format zero display
+    w_clean = np.where(w == 0, 0.0, w)
+    lasso_weights[alpha] = w_clean
+    val_rmse = root_mean_squared_error(y_val, lasso.predict(X_val))
+    print(
+        f"Lasso alpha={alpha:<4} | non-zero={int(np.sum(w_clean != 0))}/8 "
+        f"| val RMSE={val_rmse:.3f} | weights={np.round(w_clean, 3).tolist()}"
+    )
+</run>
+<p>Ridge keeps all 8 weights non-zero (assigning small values to the 5 noise features) with validation RMSE 0.505. At <code>alpha = 0.01</code>, Lasso drops 2 noise features (6/8 non-zero, validation RMSE 0.498). At <code>alpha = 0.1</code>, Lasso zeroes out all 5 noise features and keeps only the 3 real ones (3/8 non-zero, validation RMSE 0.514). Pushing <code>alpha</code> to 0.5 and 1.5 shrinks those 3 true weights too heavily, driving validation RMSE up to 1.080 and 3.029 (underfitting).</p>
+<plot name="weights" alt="Bar chart comparing learned weights across all 8 features for Ridge (alpha=0.1) and Lasso (alpha=0.1). Ridge gives small non-zero bars to features 4 through 8, while Lasso gives exact zero bars to features 4 through 8." caption="Both Ridge and Lasso recover the three signal features (f1 to f3), while Lasso drops all five noise features (f4 to f8) to exact zero.">
+import matplotlib.pyplot as plt
+
+# Plot learned weights
+idx = np.arange(8)
+width = 0.36
+fig, ax = plt.subplots()
+ax.bar(idx - width / 2, ridge_w, width, color="#0a7ea8", label="Ridge (alpha=0.1)")
+ax.bar(idx + width / 2, lasso_weights[0.1], width, color="#16a34a", label="Lasso (alpha=0.1)")
+ax.axhline(0, color="#64748b", lw=1)
+ax.set_xticks(idx)
+ax.set_xticklabels([f"f{i + 1}" for i in idx])
+ax.set_ylabel("Learned weight")
+ax.legend(loc="upper right", fontsize=9)
+</plot>
+
+<h2>Ridge vs. Lasso: When to Prefer Each</h2>
+<p>Notice that Lasso at <code>alpha = 0.1</code> did not beat Ridge on validation RMSE in this run (0.514 vs 0.505), even though Lasso found the exact 3 true features. Why did that happen? Lasso shrinks the remaining active weights along with zeroing the noise ones, which adds a little bias. Lasso shines when you want a smaller, more interpretable set of features or suspect most features are pure noise. Ridge often wins when many features each contribute a small real effect, or when features are strongly correlated.</p>
+
+<h2>In Production</h2>
+<p>Be careful when interpreting Lasso's selected features if two inputs are highly correlated, such as floor area in square metres and number of rooms. Lasso often keeps one arbitrarily and zeroes out the other even when both carry similar signal, so a slightly different training split can swap which feature survives. When correlated features matter for explanation or stability, consider Ridge or Elastic Net (which combines L1 and L2 penalties), and always scale features inside your pipeline before tuning <code>alpha</code>.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>Fit Lasso with <code>alpha = 0.05</code> on the same split and check how many of the 8 features remain non-zero.
+<details><summary>Answer</summary>
+<run>
+lasso_005 = make_pipeline(StandardScaler(), Lasso(alpha=0.05, max_iter=10000)).fit(X_train, y_train)
+w_005 = lasso_005.named_steps["lasso"].coef_
+print("Non-zero count:", int(np.sum(w_005 != 0)))
+print("Weights:", np.round(np.where(w_005 == 0, 0.0, w_005), 3).tolist())
+</run>
+<p>At <code>alpha=0.05</code>, 3 features remain non-zero (the 3 true features), with slightly less shrinkage on them than at <code>alpha=0.1</code>.</p>
+</details>
+</li>
+<li>Why can Lasso with a very large <code>alpha</code> underfit even if the true model really is linear?
+<details><summary>Answer</summary><p>A large L1 penalty shrinks real signal weights toward zero (or drops them to zero completely), increasing bias and missing the true pattern.</p></details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>What is the penalty term that Lasso adds to the training loss?
+<details><summary>Answer</summary><p><code>alpha</code> times the sum of the absolute values of the weights (the L1 norm).</p></details>
+</li>
+<li>Why does Lasso produce sparse models while Ridge usually does not?
+<details><summary>Answer</summary><p>The L1 penalty pulls small weights toward zero with a constant slope rather than shrinking toward zero proportionally like <code>w^2</code>, so weak weights reach exact zero.</p></details>
+</li>
+<li>If two features are strongly correlated, does Lasso split credit evenly between them?
+<details><summary>Answer</summary><p>No. Lasso tends to keep one and zero out the other, and which one survives can change with small shifts in the training data.</p></details>
+</li>
+</ol>
+
+<h2>Summary</h2>
+<p>Lasso regularization adds <code>alpha * sum(|w|)</code> to the training loss, shrinking weights and can set irrelevant feature weights to exact zero (depending on <code>alpha</code>). Scale features inside a pipeline, tune <code>alpha</code> on validation data, and remember that Ridge is often steadier when many correlated features share the signal.</p>

@@ -1,0 +1,123 @@
+<!-- {"slug":"bias-variance-tradeoff","course":"machine-learning-a-to-z","date":"2026-12-23","labels":["Machine Learning"],"title":"Bias-Variance Tradeoff","excerpt":"Decompose prediction error into bias, variance and irreducible noise, and see why lowering one error source often raises the other."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Define bias, variance and irreducible noise in a prediction model's error.</li>
+<li>Compute squared bias and variance across repeated training samples in Python.</li>
+<li>Explain why changing model complexity trades lower bias against higher variance.</li>
+</ul>
+
+<h2>Three Parts of Prediction Error</h2>
+<p>Imagine training the same model recipe many times, each time on a fresh dataset drawn from the same world with different random noise. Even though the true relationship never changes, the fitted curve shifts from sample to sample. <b>Bias</b> is how far the average prediction across those repeated fits sits from the true signal because the model's shape is limited. <b>Variance</b> is how much the individual fitted curves spread around that average prediction when the training sample changes. <b>Irreducible noise</b> is the random scatter in the target values themselves, which cannot be predicted from the inputs.</p>
+<p>For <b>mean squared error (MSE)</b>, the expected error on unseen test data breaks into three additive pieces: <code>Expected test MSE = Bias^2 + Variance + Irreducible noise</code>. For example, if at one point a model has <code>Bias = 0.4</code>, <code>Variance = 0.02</code>, and noise variance <code>0.06</code>:</p>
+<run>
+bias, variance, noise = 0.4, 0.02, 0.06
+print(f"Expected test MSE = {bias ** 2 + variance + noise:.2f}")
+</run>
+<p>Why does reducing one of bias or variance often raise the other? When the true signal is curved, a rigid model changes little from one sample to the next (low variance), yet misses the curve (high bias). A very flexible model can follow curved signals on average (low bias), while extra parameters bend toward each sample's random noise (high variance).</p>
+
+<h2>Worked Example: Repeated Samples Across Polynomial Degrees</h2>
+<p>We test that decomposition directly on a sine wave using <a href="/courses/machine-learning-a-to-z/overfitting-and-underfitting">polynomial regression</a>, which fits a linear model to power columns <code>x, x^2, ..., x^d</code> up to degree <code>d</code> (built with <code>PolynomialFeatures</code>, <code>make_pipeline</code>, and <code>LinearRegression</code>; see <a href="/courses/machine-learning-a-to-z/pipelines">pipelines</a>). We generate 100 training target sets on 16 fixed inputs <code>x_s</code> with fresh noise (standard deviation 0.25, so noise variance is <code>0.25^2 = 0.0625</code>) and 100 noisy test grids, then fit polynomial degrees 1 through 12 on the same 100 training sets.</p>
+<p>Why average across 100 training sets instead of checking one split? Bias and variance describe variation across repeated training samples; one dataset alone cannot separate systematic error from noise sensitivity.</p>
+<run>
+import numpy as np
+from sklearn.linear_model import LinearRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import PolynomialFeatures
+
+rng = np.random.default_rng(7)
+x_s = np.linspace(0.0, 1.0, 16)
+x_grid = np.linspace(0.0, 1.0, 150).reshape(-1, 1)
+true_y = np.sin(2 * np.pi * x_grid[:, 0])
+noise_sd = 0.25
+
+Y_train_sets = [
+    np.sin(2 * np.pi * x_s) + rng.normal(0, noise_sd, len(x_s))
+    for _ in range(100)
+]
+Y_test_sets = [
+    true_y + rng.normal(0, noise_sd, len(x_grid))
+    for _ in range(100)
+]
+
+degrees = list(range(1, 13))
+bias_sq_list, var_list, mse_list = [], [], []
+
+for degree in degrees:
+    preds, mses = [], []
+    for y_s, y_test in zip(Y_train_sets, Y_test_sets):
+        model = make_pipeline(PolynomialFeatures(degree), LinearRegression())
+        model.fit(x_s.reshape(-1, 1), y_s)
+        pred = model.predict(x_grid)
+        preds.append(pred)
+        mses.append(np.mean((y_test - pred) ** 2))
+    preds = np.array(preds)
+    bias_sq = np.mean((preds.mean(axis=0) - true_y) ** 2)
+    variance = np.mean(np.var(preds, axis=0))
+    bias_sq_list.append(bias_sq)
+    var_list.append(variance)
+    mse_list.append(np.mean(mses))
+
+for d, b2, v, mse in zip(degrees, bias_sq_list, var_list, mse_list):
+    if d in [1, 3, 5, 12]:
+        print(
+            f"Degree {d:>2}: bias^2 = {b2:.4f}, variance = {v:.4f}, "
+            f"noise = {noise_sd ** 2:.4f}, sum = {b2 + v + noise_sd ** 2:.4f}, avg MSE = {mse:.4f}"
+        )
+</run>
+<p>At degree 1, squared bias dominates at 0.2085 while variance is small at 0.0088, giving an average test MSE of 0.2780. By degree 3, squared bias drops to 0.0065 and variance rises to 0.0152, dropping average test MSE to 0.0836. Degree 5 edges down slightly further to 0.0833 (squared bias 0.0003, variance 0.0212). From there to degree 12, squared bias stays near zero (0.0005) while variance climbs steadily at every degree up to 0.0410, lifting average test MSE back to 0.1027. Across every row, <code>bias^2 + variance + noise</code> closely matches the measured test MSE.</p>
+<plot name="tradeoff" alt="Line chart across polynomial degrees 1 to 12 showing squared bias falling sharply after degree 2, variance rising steadily across every degree from 0.0088 to 0.0410, noise staying flat at 0.0625, and average test MSE dropping to a minimum around degrees 3 to 5 before rising again." caption="Across 100 noisy samples, squared bias falls as polynomial degree rises while variance grows at every step, producing a minimum test MSE around degrees 3 to 5 above the 0.0625 noise floor.">
+import matplotlib.pyplot as plt
+
+# Plot error decomposition
+fig, ax = plt.subplots()
+ax.plot(degrees, bias_sq_list, "o-", color="#0a7ea8", lw=2, label="Squared bias")
+ax.plot(degrees, var_list, "s-", color="#dc2626", lw=2, label="Variance")
+ax.plot(degrees, mse_list, "^-", color="#16a34a", lw=2, label="Avg test MSE")
+ax.axhline(noise_sd ** 2, color="#64748b", ls="--", lw=1.5, label="Noise floor (0.0625)")
+ax.set_xlabel("Polynomial degree")
+ax.set_ylabel("Mean squared error")
+ax.set_xticks(degrees)
+ax.legend(loc="upper right", fontsize=9)
+</plot>
+
+<h2>Choosing Where to Sit on the Curve</h2>
+<p>Notice that the sweet spot around degrees 3 to 5 has neither zero bias nor zero variance. When the true relationship is curved or unknown, attempting to push bias all the way toward zero usually requires flexibility that inflates variance, whereas pushing variance toward zero with an overly rigid model (such as predicting one constant average) ignores the curve's shape. The goal is minimizing total error, which means accepting a little bias when doing so saves more variance.</p>
+<p>Can collecting more training data change the tradeoff? Often it lowers variance: for a fixed model family like a degree-12 polynomial, more training points anchor the fit so it fluctuates less from sample to sample, while the bias from the model's shape changes much less (though how both respond depends on the model and data).</p>
+
+<h2>In Production</h2>
+<p>Teams often tune models in response to whatever symptom showed up last. If predictions shift wildly whenever a retraining job ingests slightly different rows, variance is high: simpler features, regularization, or more training data often helps, whereas adding noisy or redundant features can make that instability worse. If predictions still miss clear patterns even with abundant training data, bias is often the bottleneck, and extra data alone will not cure a model that cannot represent the relationship.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>From the numbers already computed in <code>bias_sq_list</code>, <code>var_list</code>, and <code>mse_list</code>, print all degrees 1 through 12 to confirm which degree achieves the lowest average test MSE and verify that variance rises at every step.
+<details><summary>Answer</summary>
+<run>
+for d, b2, v, mse in zip(degrees, bias_sq_list, var_list, mse_list):
+    print(f"Degree {d:>2}: bias^2={b2:.4f}, var={v:.4f}, mse={mse:.4f}")
+best_degree = degrees[int(np.argmin(mse_list))]
+print(f"Lowest avg test MSE at degree {best_degree}")
+</run>
+<p>Degree 5 achieves the lowest average test MSE (0.0833), closely followed by degree 3 (0.0836), and variance increases monotonically from 0.0088 at degree 1 to 0.0410 at degree 12.</p>
+</details>
+</li>
+<li>Suppose a linear model has high error on 10,000 training rows and the same high error on 10,000 validation rows. Will collecting 50,000 more training rows fix the problem?
+<details><summary>Answer</summary><p>Probably not. Equal high error on large training and validation sets points to high bias (underfitting), not high variance. You need a more expressive model or better features.</p></details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>What is the difference between bias and variance?
+<details><summary>Answer</summary><p>Bias is error from a model's average fit missing the true relationship; variance is how much the fitted model changes across different training samples.</p></details>
+</li>
+<li>Can a model predict below the irreducible noise floor on average?
+<details><summary>Answer</summary><p>No. Irreducible noise comes from randomness in the target itself and sets a lower bound on expected test MSE.</p></details>
+</li>
+<li>Why is the best model rarely the one with the lowest bias?
+<details><summary>Answer</summary><p>When the signal is complex or unknown, lowering bias usually requires higher flexibility, which tends to increase variance enough to raise total test error.</p></details>
+</li>
+</ol>
+
+<h2>Summary</h2>
+<p>Expected test MSE splits into squared bias, variance, and irreducible noise. Rigid models suffer from high bias when they cannot represent the true signal, overly flexible models can suffer from high variance, and good generalization comes from balancing the two to minimize total error on unseen data.</p>
