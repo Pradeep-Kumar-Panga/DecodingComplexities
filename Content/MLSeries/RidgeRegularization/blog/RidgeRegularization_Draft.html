@@ -1,0 +1,116 @@
+<!-- {"slug":"ridge-regularization","course":"machine-learning-a-to-z","date":"2026-12-23","labels":["Machine Learning","Mathematics"],"title":"Ridge Regularization","excerpt":"Shrink large regression weights with an L2 penalty to stop a flexible model from overfitting small datasets."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Explain how ridge regularization adds a squared-weight penalty to the training loss.</li>
+<li>Show why features must be scaled before applying a weight penalty.</li>
+<li>Tune ridge strength to shrink extreme weights and lower validation error without forcing sparsity.</li>
+</ul>
+
+<h2>Penalizing Huge Weights</h2>
+<p>When a flexible model such as a high-degree <a href="/courses/machine-learning-a-to-z/overfitting-and-underfitting">polynomial regression</a> (a linear model fitted to power columns <code>x, x^2, ..., x^d</code>) overfits a small dataset, its weights often blow up to huge positive and negative numbers that nearly cancel on training points and swing sharply between them. <b>Regularization</b> adds a penalty for model complexity directly to the training loss so fitting the noise becomes expensive. <b>Ridge regression</b> (also called <b>L2 regularization</b>) adds <code>alpha</code> times the sum of squared weights to the residual sum of squares (<code>RSS</code>): <code>Loss = RSS + alpha * sum(w^2)</code>, where <code>alpha &gt;= 0</code> controls penalty strength.</p>
+<pre data-role="code" data-lang="python"><code>rss, weights, alpha = 10.0, [2.0, -1.0], 0.5
+loss = rss + alpha * sum(w ** 2 for w in weights)
+print(f"Regularized loss = {loss:.1f}")</code></pre>
+<pre data-role="output"><code>Regularized loss = 12.5</code></pre>
+<p>Why square the weights instead of penalizing only the largest single weight? Squaring penalizes very large weights steeply while letting moderate weights stay, and the penalty stays smooth so weights shrink toward zero without forcing them to exact zero (having exact-zero weights is called <b>sparsity</b>; an individual coefficient can still happen to be zero for some data). The intercept term is not penalized because shifting every prediction up or down does not make a curve wiggle.</p>
+
+<h2>Worked Example: Taming a Degree-12 Polynomial</h2>
+<p>Generate 25 points from a noisy sine wave, keeping endpoints <code>0.0</code> and <code>1.0</code> in the 16 training rows and 9 interior points in the validation set. Fit a degree-12 polynomial first with ordinary <code>LinearRegression</code> (<code>alpha = 0</code>), then with <code>Ridge</code> at four penalty strengths: 0.01, 0.1, 1.0, and 100.0. Each pipeline passes <code>include_bias=False</code> to <code>PolynomialFeatures</code> (avoiding a constant column of 1s before scaling, since the estimator fits its intercept separately) and places <code>StandardScaler</code> before the model (see <a href="/courses/machine-learning-a-to-z/pipelines">pipelines</a>).</p>
+<p>Why scale the polynomial features inside the pipeline before applying Ridge? Ridge adds <code>alpha * sum(w^2)</code> across all weights equally. If one feature sits in millions and another sits in thousandths, their weights naturally have wildly different sizes, so an unscaled penalty punishes small-unit features unfairly.</p>
+<pre data-role="code" data-lang="python"><code>import numpy as np
+from sklearn.linear_model import LinearRegression, Ridge
+from sklearn.metrics import root_mean_squared_error
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+
+rng = np.random.default_rng(42)
+x = np.linspace(0.0, 1.0, 25)
+y = np.sin(2 * np.pi * x) + rng.normal(0, 0.25, len(x))
+X = x.reshape(-1, 1)
+
+# Train/validation split
+X_int_train, X_val, y_int_train, y_val = train_test_split(
+    X[1:-1], y[1:-1], test_size=9, random_state=5
+)
+X_train = np.vstack([X[[0]], X_int_train, X[[-1]]])
+y_train = np.concatenate([y[[0]], y_int_train, y[[-1]]])
+
+configs = [("0 (unreg)", LinearRegression())] + [
+    (str(a), Ridge(alpha=a)) for a in [0.01, 0.1, 1.0, 100.0]
+]
+
+fitted = {}
+for label, estimator in configs:
+    pipe = make_pipeline(
+        PolynomialFeatures(12, include_bias=False),
+        StandardScaler(),
+        estimator,
+    )
+    pipe.fit(X_train, y_train)
+    fitted[label] = pipe
+    coefs = pipe.named_steps[list(pipe.named_steps)[-1]].coef_
+    tr_rmse = root_mean_squared_error(y_train, pipe.predict(X_train))
+    va_rmse = root_mean_squared_error(y_val, pipe.predict(X_val))
+    print(
+        f"alpha={label:&lt;9} | train RMSE={tr_rmse:.3f} | val RMSE={va_rmse:.3f} "
+        f"| sum(w^2)={np.sum(coefs ** 2):11.2f} | max|w|={np.max(np.abs(coefs)):7.2f} | zeros={int(np.sum(coefs == 0.0))}"
+    )</code></pre>
+<pre data-role="output"><code>alpha=0 (unreg) | train RMSE=0.157 | val RMSE=0.698 | sum(w^2)=22358958.00 | max|w|=2388.25 | zeros=0
+alpha=0.01      | train RMSE=0.174 | val RMSE=0.239 | sum(w^2)=      22.04 | max|w|=   2.07 | zeros=0
+alpha=0.1       | train RMSE=0.263 | val RMSE=0.220 | sum(w^2)=       6.19 | max|w|=   1.39 | zeros=0
+alpha=1.0       | train RMSE=0.395 | val RMSE=0.288 | sum(w^2)=       0.44 | max|w|=   0.43 | zeros=0
+alpha=100.0     | train RMSE=0.566 | val RMSE=0.696 | sum(w^2)=       0.00 | max|w|=   0.04 | zeros=0</code></pre>
+<p>Without regularization, the degree-12 polynomial reaches a maximum absolute weight of 2388.25 and a validation RMSE of 0.698. Adding <code>alpha = 0.01</code> cuts the largest weight from 2388.25 to 2.07 and drops validation RMSE to 0.239. At <code>alpha = 0.1</code>, validation RMSE improves further to 0.220. Pushing <code>alpha</code> higher (1.0 then 100.0) flattens the curve until <code>alpha = 100.0</code> underfits at training RMSE 0.566 and validation RMSE 0.696. Notice also that <code>zeros=0</code> for every positive <code>alpha</code> here: Ridge shrinks weights smoothly without forcing sparsity, though an individual coefficient can still land at zero depending on the data.</p>
+<figure><img src="/images/courses/machine-learning-a-to-z/ridge-regularization-ridge-curves.svg" alt="Degree-12 polynomial curves with different ridge alpha values across x from 0 to 1. Unregularized swings between training points, alpha=0.1 follows the sine wave smoothly, and alpha=100 flattens into an almost horizontal line." width="560" height="359" loading="lazy"><figcaption>Unregularized degree-12 regression swings sharply between points; alpha=0.1 smooths the curve to fit the data, while alpha=100 flattens into underfitting.</figcaption></figure>
+
+<h2>How Ridge Stabilizes the Solution</h2>
+<p>Beyond taming wiggles, the squared penalty also helps when <a href="/courses/machine-learning-a-to-z/the-normal-equation">the normal equation</a> hits nearly redundant features, where solving <code>X^T X</code> directly becomes unstable. On any non-empty dataset, adding <code>alpha * I</code> to the <code>X^T X</code> matrix for the feature weights (leaving the intercept unpenalized) makes the regularized system invertible for any <code>alpha &gt; 0</code>, even if features are uncentered or collinear; centering and scaling separately improve numerical conditioning and keep the penalty balanced across units.</p>
+<p>Why does that make Ridge helpful even when you want to keep all your features? Because Ridge shares weight smoothly across correlated features instead of letting one take +1000 and another take -1000.</p>
+
+<h2>In Production</h2>
+<p>Never choose <code>alpha</code> by looking at training error: <code>alpha = 0</code> always achieves the lowest (or tied-lowest) training squared-error loss because any positive penalty restricts the weights. Always pick <code>alpha</code> on a validation set or via cross-validation inside a pipeline that scales features on each training split. Expect Ridge to shrink weights smoothly without forcing sparsity; if you need the model to drop useless features systematically, you need a different penalty.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>Try <code>alpha = 0.25</code> on the same degree-12 pipeline and print its training RMSE, validation RMSE, and <code>sum(w^2)</code>.
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>pipe_025 = make_pipeline(
+    PolynomialFeatures(12, include_bias=False),
+    StandardScaler(),
+    Ridge(alpha=0.25),
+)
+pipe_025.fit(X_train, y_train)
+coefs_025 = pipe_025.named_steps["ridge"].coef_
+print(
+    f"alpha=0.25 | train RMSE={root_mean_squared_error(y_train, pipe_025.predict(X_train)):.3f} "
+    f"| val RMSE={root_mean_squared_error(y_val, pipe_025.predict(X_val)):.3f} "
+    f"| sum(w^2)={np.sum(coefs_025 ** 2):.2f}"
+)</code></pre>
+<pre data-role="output"><code>alpha=0.25 | train RMSE=0.328 | val RMSE=0.246 | sum(w^2)=2.22</code></pre>
+<p>At <code>alpha=0.25</code>, <code>sum(w^2)</code> drops to 2.22 (down from 6.19 at <code>alpha=0.1</code>), while training RMSE rises to 0.328 and validation RMSE ticks up to 0.246 (compared to 0.220 at <code>alpha=0.1</code>) as the curve becomes stiffer.</p>
+</details>
+</li>
+<li>If you fit Ridge on raw features where column A is in metres and column B is in millimetres, which feature's weight gets squeezed harder by the penalty?
+<details><summary>Answer</summary><p>The feature in metres. Its numbers are 1,000 times smaller, so matching the same target effect requires a weight 1,000 times larger, which gets penalized much more steeply by <code>w^2</code>. Scaling first puts both features on equal footing.</p></details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>What happens to training squared error as Ridge <code>alpha</code> increases from 0?
+<details><summary>Answer</summary><p>Training squared error increases or stays flat, because the penalty restricts weights from fitting the training data as tightly.</p></details>
+</li>
+<li>Why is the intercept excluded from the Ridge penalty?
+<details><summary>Answer</summary><p>The intercept shifts all predictions uniformly up or down and does not contribute to curve oscillation or feature-weight blow-up.</p></details>
+</li>
+<li>Does Ridge regularization force weak feature weights to exact zero?
+<details><summary>Answer</summary><p>No. Ridge shrinks weights smoothly toward zero without forcing sparsity, though an individual coefficient can still be exact zero depending on the data.</p></details>
+</li>
+</ol>
+
+<h2>Get the Code</h2>
+<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/MLSeries/RidgeRegularization/notebook/RidgeRegularization.ipynb">RidgeRegularization.ipynb</a>.</p>
+<h2>Summary</h2>
+<p>Ridge regularization adds <code>alpha * sum(w^2)</code> to the training loss, shrinking large weights to curb overfitting and stabilize correlated features. Scale features inside a pipeline before applying Ridge, choose <code>alpha</code> with validation data, and keep in mind that Ridge does not force sparsity, though an individual coefficient can still be zero for some data.</p>

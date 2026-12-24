@@ -212,6 +212,24 @@ export const COURSES: Course[] = [
           "pipelines",
         ],
       },
+      {
+        title: "Generalization",
+        slug: "generalization",
+        goal: "Diagnose when a model fails to generalize and use regularization and validation to improve it.",
+        outcomes: [
+          "Distinguish overfitting from underfitting using training and validation errors.",
+          "Explain how bias, variance, and irreducible noise contribute to prediction error.",
+          "Compare how ridge and lasso penalties affect regression weights.",
+          "Tune hyperparameters with cross-validation before evaluating on a final test set.",
+        ],
+        slugs: [
+          "overfitting-and-underfitting",
+          "bias-variance-tradeoff",
+          "ridge-regularization",
+          "lasso-regularization",
+          "hyperparameter-tuning",
+        ],
+      },
     ],
   },
 ];
