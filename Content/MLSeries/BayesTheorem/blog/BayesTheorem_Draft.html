@@ -1,0 +1,108 @@
+<!-- {"slug":"bayes-theorem","course":"machine-learning-a-to-z","date":"2026-12-24","labels":["Machine Learning","Mathematics"],"title":"Bayes' Theorem","excerpt":"Reverse a conditional probability by combining a base rate with the probability of the observed evidence."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Distinguish a conditional probability from its reverse.</li>
+<li>Identify the prior, likelihood, evidence and posterior in Bayes' theorem.</li>
+<li>Calculate the posterior from a count table and check it two ways.</li>
+</ul>
+
+<h2>Two Ways to Count the Same Overlap</h2>
+<p>A <b>conditional probability</b> is a probability within a group defined by something you know. Write <code>P(A | B)</code> for the probability of event A given event B. If you know B happened, the denominator is the B group. The numerator is the overlap: the outcomes where both A and B happened.</p>
+<p>Why can't you just swap the letters? The overlap stays the same, but the group you divide by changes. Starting from the definition of conditional probability, <code>P(A and B) = P(A | B) × P(B)</code>. Counting the same overlap from the other direction gives <code>P(A and B) = P(B | A) × P(A)</code>. Equate the two and divide by <code>P(B)</code>:</p>
+<p><code>P(A | B) = P(B | A) × P(A) / P(B)</code></p>
+<p>This is <b>Bayes' theorem</b>. In this setup, <code>P(A)</code> is the <b>prior</b>, or base rate of A before using B. <code>P(B | A)</code> is the <b>likelihood</b> of seeing B within the A group. <code>P(B)</code> is the overall probability of the <b>evidence</b>, and <code>P(A | B)</code> is the <b>posterior</b>, the probability of A after conditioning on B. Here we use positive <code>P(A)</code> and <code>P(B)</code> so both conditional probabilities are defined.</p>
+
+<h2>Worked Example: Who Joined the Study Group?</h2>
+<p>Pick a student uniformly at random from this class. Let A mean the student joined a study group and B mean the student passed the exam.</p>
+<table>
+<thead><tr><th scope="col">Study group</th><th scope="col">Passed</th><th scope="col">Did not pass</th><th scope="col">Total</th></tr></thead>
+<tbody>
+<tr><th scope="row">Joined</th><td>16</td><td>4</td><td>20</td></tr>
+<tr><th scope="row">Did not join</th><td>18</td><td>12</td><td>30</td></tr>
+<tr><th scope="row">Total</th><td>34</td><td>16</td><td>50</td></tr>
+</tbody>
+</table>
+<p>The pass rate among students who joined is <code>16/20 = 0.80</code>. Does that mean most students who passed had joined? No. Among those who passed, the denominator is the entire passed column, and <code>16/34 ≈ 0.4706</code> had joined.</p>
+<p>Now get the reverse probability without using the overlap count directly. Multiply the likelihood <code>0.80</code> by the prior <code>20/50 = 0.40</code> to get <code>0.32</code>, the share of the whole class that both joined and passed. Divide by the overall pass rate <code>34/50 = 0.68</code> to express that overlap as a fraction of the passed group: <code>0.32 / 0.68 ≈ 0.4706</code>. The theorem and the direct count agree. The result describes these students; it does not establish what caused them to pass.</p>
+
+<h2>Check Both Directions in Python</h2>
+<p>What if the overall pass rate isn't given? If you know each group's share and pass rate, multiply those two quantities for each group and add. Each product measures how much of the <em>whole class</em> passed through that group, so larger groups contribute more. The code uses NumPy, a library for numerical arrays, to sum the table and compare this weighted calculation with the column total.</p>
+<pre data-role="code" data-lang="python"><code>import numpy as np
+
+counts = np.array([[16, 4], [18, 12]])
+row_totals = counts.sum(axis=1)
+col_totals = counts.sum(axis=0)
+total = counts.sum()
+
+print("Columns: passed, did not pass, total")
+for label, row, row_total in zip(("Joined", "Did not join"), counts, row_totals):
+    print(f"{label}: {row[0]}, {row[1]}, {row_total}")
+print(f"Total: {col_totals[0]}, {col_totals[1]}, {total}")
+
+priors = row_totals / total
+pass_rates = counts[:, 0] / row_totals
+pass_shares = pass_rates * priors
+evidence = pass_shares.sum()
+reverse = pass_shares[0] / evidence
+direct = counts[0, 0] / col_totals[0]
+
+print(f"P(passed | joined): {pass_rates[0]:.2f}")
+print(f"P(joined): {priors[0]:.2f}")
+print(f"P(joined and passed): {pass_shares[0]:.2f}")
+print(f"P(passed): {pass_shares[0]:.2f} + {pass_shares[1]:.2f} = {evidence:.2f}")
+print(f"P(joined | passed): Bayes = {reverse:.4f}; direct = {direct:.4f}")
+assert np.isclose(evidence, col_totals[0] / total)
+assert np.isclose(reverse, direct)</code></pre>
+<pre data-role="output"><code>Columns: passed, did not pass, total
+Joined: 16, 4, 20
+Did not join: 18, 12, 30
+Total: 34, 16, 50
+P(passed | joined): 0.80
+P(joined): 0.40
+P(joined and passed): 0.32
+P(passed): 0.32 + 0.36 = 0.68
+P(joined | passed): Bayes = 0.4706; direct = 0.4706</code></pre>
+
+<h2>In Production</h2>
+<p>Suppose a fraud team knows how often confirmed fraud triggers an alert. What if it treats that rate as the chance an alert is fraud? It would be using the fraud cases as the reference group when it needs the alerts. Even if both the alert rate among fraud cases and the alert rate among legitimate cases stay fixed, a change in how common fraud is can change the fraction of alerts that are fraud. Estimate the rates for the same population and time window, and watch for changes in the base rate before reusing a posterior from old data.</p>
+
+<h2>Exercises</h2>
+<p>Does seeing a different exam result mean changing the prior? No. Use the same prior and recompute the likelihood and evidence for the observed result.</p>
+<ol>
+<li>Use Bayes' theorem to find the probability of joining given that the student did not pass.
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>fail_rates = counts[:, 1] / row_totals
+fail_evidence = col_totals[1] / total
+reverse_fail = fail_rates[0] * priors[0] / fail_evidence
+print(f"{fail_rates[0]:.2f} × {priors[0]:.2f} / {fail_evidence:.2f} = {reverse_fail:.2f}")</code></pre>
+<pre data-role="output"><code>0.20 × 0.40 / 0.32 = 0.25</code></pre>
+</details>
+</li>
+<li>Use the passed column to calculate the probability of <em>not</em> joining given that the student passed. Check it against the complement of the Bayes answer.
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>not_joined_given_passed = counts[1, 0] / col_totals[0]
+print(f"Direct: {not_joined_given_passed:.4f}; complement: {1 - reverse:.4f}")
+assert np.isclose(not_joined_given_passed, 1 - reverse)</code></pre>
+<pre data-role="output"><code>Direct: 0.5294; complement: 0.5294</code></pre>
+</details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>Which event defines the reference group in <code>P(A | B)</code>?
+<details><summary>Answer</summary><p>B. The probability counts only within the B group.</p></details>
+</li>
+<li>What does likelihood times prior measure here?
+<details><summary>Answer</summary><p>The probability of the overlap, <code>P(A and B)</code>, relative to the full population.</p></details>
+</li>
+<li>Can you reverse the condition using the likelihood alone?
+<details><summary>Answer</summary><p>Not in general. You also need the prior and the overall evidence rate, or enough information to calculate them.</p></details>
+</li>
+</ol>
+
+<h2>Get the Code</h2>
+<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/MLSeries/BayesTheorem/notebook/BayesTheorem.ipynb">BayesTheorem.ipynb</a>.</p>
+<h2>Summary</h2>
+<p>Which probability should you start with when reading the formula? Name the event you observed first so you know what goes after the bar in the posterior. Bayes' theorem multiplies the reverse conditional by the prior to find the overlap, then divides by the overall probability of that observation.</p>

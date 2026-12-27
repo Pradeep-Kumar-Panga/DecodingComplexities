@@ -1,0 +1,91 @@
+<!-- {"slug":"how-a-decision-tree-picks-a-split","course":"machine-learning-a-to-z","date":"2026-12-24","labels":["Machine Learning","Mathematics"],"title":"How a Decision Tree Picks a Split","excerpt":"Compare candidate decision tree splits using weighted Gini impurity and verify the winning threshold in Python."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Compute Gini impurity from the class counts at a node.</li>
+<li>Compare candidate splits by weighting each child's impurity by its size.</li>
+<li>Check the root split of a fitted scikit-learn decision tree.</li>
+</ul>
+
+<h2>What Makes a Good Question?</h2>
+<p>A classification tree predicts a label by asking questions about input features. A <b>node</b> is a point in the tree where some training rows have arrived. At a split, a question such as “Is this measurement at most the threshold?” sends the yes rows to the left child and the rest to the right child. The starting node is the <b>root</b>, and a node that asks no more questions is a <b>leaf</b>. A simple classification tree can predict the most common label among the training rows in the leaf reached by a new input.</p>
+<p>How can a tree tell whether one question is better than another before building the rest of the tree? It measures how mixed the labels are immediately after the split. One such measure is <b>Gini impurity</b>: <code>1 − Σ p²</code>, where <code>p</code> is the fraction of rows in a given class, and the sum includes every class. Think of drawing two labels independently from the node's class proportions. For a given class, <code>p²</code> is the chance that both draws give that class. Subtract the chance that they match from one to get the chance they differ. A pure node contains only one class and has impurity zero.</p>
+
+<h2>Worked Example: Comparing Two Thresholds</h2>
+<p>Suppose the sorted measurement values are <code>1, 2, 3, 4, 5, 6</code> and their labels are <code>A, A, B, B, A, B</code>. Before any split, each class makes up half the rows. Root impurity is <code>1 − (3/6)² − (3/6)² = 0.500</code>. For this numeric feature, consider thresholds halfway between successive distinct values. A threshold in the same gap gives the same partition of these training rows.</p>
+<p>What if one question produces a small pure child and a much larger mixed child? The pure child should not count as much as the larger one. Weight each child's impurity by its fraction of the parent rows: <code>weighted Gini = (left size / parent size) × left Gini + (right size / parent size) × right Gini</code>.</p>
+<ul>
+<li>At <b>2.5</b>, the left labels are A, A (pure) and the right labels are B, B, A, B. The right impurity is <code>1 − (1/4)² − (3/4)² = 0.375</code>. Weighted Gini is <code>(2/6) × 0 + (4/6) × 0.375 = 0.250</code>.</li>
+<li>At <b>3.5</b>, the left labels are A, A, B and the right labels are B, A, B. Both sides have the same proportions in reverse order, so each has impurity <code>1 − (2/3)² − (1/3)²</code>. The split's weighted score rounds to <code>0.444</code>.</li>
+</ul>
+<p>Of these two questions, the tree prefers 2.5. Lower weighted Gini means a larger drop from the same parent impurity. This choice is <b>greedy</b>: the algorithm favors the best immediate drop, without asking whether a different root might allow a better sequence of questions farther down.</p>
+
+<h2>Checking the Winning Split in Python</h2>
+<p>Could a threshold we did not compute by hand beat both? It could, so evaluate the full list of candidate midpoints. NumPy, a library for numerical arrays, gives us class counts for the formula. Then scikit-learn, a machine learning library, fits a tree limited to one level of splits. We compare the threshold stored at its root with the minimum score we computed. The code calculates candidate scores; it does not implement the rest of tree training.</p>
+<run>
+import numpy as np
+from sklearn.tree import DecisionTreeClassifier
+
+X = np.arange(1, 7).reshape(-1, 1)
+y = np.array(list("AABBAB"))
+
+def gini(labels):
+    _, counts = np.unique(labels, return_counts=True)
+    proportions = counts / len(labels)
+    return 1 - np.sum(proportions ** 2)
+
+def split_gini(threshold):
+    left_mask = X[:, 0] <= threshold
+    left, right = y[left_mask], y[~left_mask]
+    weighted = (len(left) * gini(left) + len(right) * gini(right)) / len(y)
+    print(f"{threshold:.1f} | {''.join(left)} / {''.join(right)} | "
+          f"{gini(left):.3f} / {gini(right):.3f} | {weighted:.3f}")
+    return weighted
+
+print("Values:", X[:, 0].tolist(), "| Labels:", " ".join(y))
+print(f"Parent Gini: {gini(y):.3f}")
+print("Threshold | Labels (left / right) | Gini (left / right) | Weighted")
+values = np.unique(X[:, 0])
+candidates = (values[:-1] + values[1:]) / 2
+scores = [split_gini(threshold) for threshold in candidates]
+best = candidates[np.argmin(scores)]
+tree = DecisionTreeClassifier(criterion="gini", max_depth=1, random_state=0).fit(X, y)
+root = tree.tree_.threshold[0]
+assert np.isclose(best, root)
+print(f"Best candidate: {best:.1f} | Tree root: {root:.1f}")
+</run>
+
+<h2>In Production</h2>
+<p>Does the biggest available impurity drop tell us how the split will perform on new data? No. A candidate might isolate a few mislabeled rows or exploit a coincidence in a small sample. This is more likely to matter when a deep tree keeps splitting nodes with little data. Use controls such as a depth limit or a minimum leaf size, then compare performance on data held out from fitting. Gini is a local training rule, not a score for how well the finished tree predicts on unseen cases.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>How much impurity does the threshold at <code>4.5</code> remove? Compare it with the winning split.
+<details><summary>Answer</summary>
+<run>
+for threshold in [4.5, best]:
+    reduction = gini(y) - scores[np.flatnonzero(candidates == threshold)[0]]
+    print(f"Threshold {threshold:.1f}: Gini reduction = {reduction:.3f}")
+</run>
+</details>
+</li>
+<li>Can a threshold separate rows whose value of the split feature is identical but whose labels differ?
+<details><summary>Answer</summary><p>No. Both rows answer the threshold question the same way. The tree would need a different feature to separate them.</p></details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>What does a Gini score of zero tell you about the labels in a nonempty node?
+<details><summary>Answer</summary><p>They all belong to the same class.</p></details>
+</li>
+<li>Why not take the simple average of left and right impurity?
+<details><summary>Answer</summary><p>The two sides may represent different numbers of rows. Weighting by size makes a larger child's impurity contribute more.</p></details>
+</li>
+<li>Does a greedy root split compare entire trees?
+<details><summary>Answer</summary><p>No. It compares immediate improvements, not every possible sequence of downstream questions.</p></details>
+</li>
+</ol>
+
+<h2>Summary</h2>
+<p>What does a Gini-based tree compare at a node? It tries allowed questions and compares the resulting child impurities, weighted by row count. The winner gives the largest immediate drop in Gini impurity. That local rule can build a tree, but only evaluation on unseen rows can check whether the result generalizes.</p>

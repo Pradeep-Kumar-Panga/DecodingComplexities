@@ -1,0 +1,92 @@
+<!-- {"slug":"logistic-regression","course":"machine-learning-a-to-z","date":"2026-12-24","labels":["Machine Learning"],"title":"Logistic Regression","excerpt":"Turn a linear score into a class probability with the sigmoid, then choose a class using a threshold."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Calculate a logistic regression model's linear score from its inputs and weights.</li>
+<li>Turn the score into a class probability using the sigmoid.</li>
+<li>Use a threshold to turn that probability into a class prediction.</li>
+</ul>
+
+<h2>From Score to Probability to Class</h2>
+<p><b>Binary classification</b> means choosing between two labels. Call them <code>0</code> and <code>1</code>, where <code>1</code> is the class whose probability we report. Logistic regression starts with a numerical input, or <b>feature</b>, and computes a <b>linear score</b>. With one feature <code>x</code>, the score is <code>z = w × x + b</code>. The weight <code>w</code> sets how much the score changes for a unit change in the input, and the intercept <code>b</code> sets the score at zero input. With several features, the model adds their weighted contributions before adding its intercept.</p>
+<p>Why not use the linear score itself as a probability? A linear score can be negative or larger than one. The <b>sigmoid</b> maps a finite score to a probability between zero and one in exact arithmetic: <code>p = 1 / (1 + exp(−z))</code>, where <code>exp</code> is the exponential function. At score zero the denominator is two, so <code>p = 0.5</code>. Positive scores yield probabilities above that midpoint; negative scores yield probabilities below it. The sigmoid rises as the score rises, so it changes the scale of the scores, not their order.</p>
+<p>The probability <code>p</code> is the model's estimate for class <code>1</code>; the estimate for class <code>0</code> is <code>1 − p</code>. A <b>decision threshold</b> converts the probability into a label. Our rule is to choose class <code>1</code> if <code>p ≥ 0.5</code> and class <code>0</code> otherwise. The threshold is a decision rule, not part of the sigmoid.</p>
+
+<h2>Worked Example: Study Hours and a Predicted Result</h2>
+<p>Suppose a toy model uses study hours <code>x</code> to predict whether a student passes. Pass is class <code>1</code>. Set the weight to <code>0.8</code> and the intercept to <code>−2</code> for this example. For <code>4</code> hours, the score is <code>0.8 × 4 − 2 = 1.2</code>. Apply the sigmoid: <code>1 / (1 + exp(−1.2)) ≈ 0.769</code>. Since that probability is above <code>0.5</code>, the rule predicts pass. For <code>1</code> hour, the score is <code>−1.2</code> and the probability is about <code>0.231</code>, so the rule predicts class <code>0</code>.</p>
+<p>Where does the decision flip? Under our midpoint threshold, the dividing point is where the linear score is zero. Solving <code>0.8 × x − 2 = 0</code> gives <code>x = 2.5</code> hours. This is a <b>decision boundary</b>, where the rule changes from one label to the other. At the boundary itself the model assigns equal probabilities; our explicit tie rule picks class <code>1</code>. None of this implies that changing how long a student studies would cause a particular result.</p>
+
+<h2>Compute the Stages and Check a Fitted Model</h2>
+<p>Where do the weight and intercept come from in practice? Fitting a model on labeled examples estimates them. NumPy, a library for numerical arrays, calculates the hand example first. Then scikit-learn, a machine-learning library, fits its own parameters on toy data. Its <code>decision_function</code> returns the fitted scores, and the class <code>1</code> column of <code>predict_proba</code> should match the sigmoid of those scores. The two models need not give the same probabilities because the hand example uses chosen rather than fitted parameters.</p>
+<run>
+import numpy as np
+from sklearn.linear_model import LogisticRegression
+
+def sigmoid(z):
+    return 1 / (1 + np.exp(-z))
+
+hours = np.array([1.0, 2.0, 2.5, 4.0])
+weight, intercept = 0.8, -2.0
+scores = weight * hours + intercept
+probabilities = sigmoid(scores)
+classes = (probabilities >= 0.5).astype(int)
+print(f"Hand model: weight={weight}, intercept={intercept}")
+print(f"Boundary: {-intercept / weight:.1f} hours")
+for x, z, p, c in zip(hours, scores, probabilities, classes):
+    print(f"Hours={x:g}: score={z:.1f}, P(pass)={p:.3f}, class={c}")
+
+X_train = np.array([[0.0], [1.0], [2.0], [3.0], [4.0], [5.0]])
+y_train = np.array([0, 0, 1, 0, 1, 1])
+model = LogisticRegression().fit(X_train, y_train)
+query = np.array([[1.0], [4.0]])
+fitted_scores = model.decision_function(query)
+positive_column = np.flatnonzero(model.classes_ == 1)[0]
+fitted_probabilities = model.predict_proba(query)[:, positive_column]
+np.testing.assert_allclose(sigmoid(fitted_scores), fitted_probabilities)
+print(f"Fitted weight={model.coef_[0, 0]:.3f}, intercept={model.intercept_[0]:.3f}")
+fitted_classes = (fitted_probabilities >= 0.5).astype(int)
+for x, z, p, c in zip(query[:, 0], fitted_scores, fitted_probabilities, fitted_classes):
+    print(f"Hours={x:g}: fitted score={z:.3f}, P(pass)={p:.3f}, class={c}")
+</run>
+<p>The fitted comparison checks how the model computes its predictions, not how accurate it is on new data. The direct sigmoid in the code uses modest scores; use the library's probability method for arbitrary fitted scores to avoid overflow in the exponential.</p>
+
+<h2>In Production</h2>
+<p>Must the threshold stay at <code>0.5</code>? No. The threshold is an operational choice. If class <code>1</code> directs a request to a human reviewer, raising the threshold can reduce the review queue while missing some requests that needed review. Decide the tradeoff on separate labeled data that resembles what the model will see live. Store the threshold and input units with the model so the deployment applies the same rule to the same kind of input.</p>
+
+<h2>Exercises</h2>
+<p>Do you need to fit again to try a new threshold? No. Keep the scores and probabilities fixed, and change only the decision rule.</p>
+<ol>
+<li>Change the hand model's probability threshold to <code>0.75</code>. Which input now changes its predicted label?
+<details><summary>Answer</summary>
+<run>
+new_classes = (probabilities >= 0.75).astype(int)
+print(f"Threshold 0.75 labels: {new_classes.tolist()}")
+print(f"Changed hours: {hours[new_classes != classes].tolist()}")
+</run>
+</details>
+</li>
+<li>For the hand model, calculate the probability of class <code>0</code> at <code>4</code> hours.
+<details><summary>Answer</summary>
+<run>
+p_pass = probabilities[hours == 4].item()
+print(f"P(class 0 | 4 hours) = 1 - {p_pass:.3f} ≈ {1 - p_pass:.3f}")
+</run>
+</details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>Is the logistic regression score already a probability?
+<details><summary>Answer</summary><p>No. The sigmoid maps the score to a probability.</p></details>
+</li>
+<li>What probability does a score of zero give?
+<details><summary>Answer</summary><p>It gives <code>0.5</code> because the exponential of zero is one.</p></details>
+</li>
+<li>If you raise the threshold, does the model estimate a different probability?
+<details><summary>Answer</summary><p>No. The threshold affects which class is chosen, not the score or probability.</p></details>
+</li>
+</ol>
+
+<h2>Summary</h2>
+<p>Where does the nonlinearity enter? It enters at the sigmoid, after the linear score is formed. Keep the three stages separate: weight the inputs and add the intercept, map the resulting score to a probability, and apply a threshold to choose the label.</p>

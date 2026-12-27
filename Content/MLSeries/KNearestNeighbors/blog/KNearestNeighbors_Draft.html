@@ -1,0 +1,104 @@
+<!-- {"slug":"k-nearest-neighbors","course":"machine-learning-a-to-z","date":"2026-12-24","labels":["Machine Learning"],"title":"k-Nearest Neighbors","excerpt":"Find the nearest labeled rows, predict by voting, and check how feature scaling changes the neighbors."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Calculate Euclidean distances from a new point to labeled training examples.</li>
+<li>Predict a class by taking an equal-weight vote among the nearest neighbors.</li>
+<li>Explain how scaling changes the vote and how cosine similarity measures something different.</li>
+</ul>
+
+<h2>Classifying by Distance</h2>
+<p>A <b>feature</b> is an input measurement, and a <b>label</b> is the known class of a training example. Treat the features of each row as coordinates of a point. To classify a new point, called the <b>query</b>, k-nearest neighbors (kNN) ranks training points by distance from the query. In the equal-weight version, the closest <code>k</code> points each cast one vote for their own label. The label with the most votes becomes the prediction. A tie requires a tie-breaking rule; the examples here have no tied votes or distances at the cutoff.</p>
+<p>What does “closest” mean when a row has several features? Here we use <b>Euclidean distance</b>, the straight-line distance between two points. Subtract the coordinates feature by feature, square those differences, add the squares, and take the square root. With two features, the distance from <code>(x, y)</code> to <code>(a, b)</code> is <code>√((x − a)² + (y − b)²)</code>. Squaring prevents a change in one direction from canceling a change in the other. More features add more squared differences to the same sum.</p>
+
+<h2>Worked Example: A Vote That Changes With the Units</h2>
+<p>Imagine a toy sorting task with two numeric features. The second feature is recorded in cents. The query has coordinates <code>(0, 0)</code>, and the labeled training rows are:</p>
+<table>
+<thead><tr><th>Row</th><th>First feature</th><th>Second feature (cents)</th><th>Label</th></tr></thead>
+<tbody>
+<tr><td>P</td><td>0</td><td>200</td><td>A</td></tr>
+<tr><td>Q</td><td>3</td><td>0</td><td>B</td></tr>
+<tr><td>R</td><td>4</td><td>0</td><td>B</td></tr>
+<tr><td>S</td><td>1</td><td>300</td><td>A</td></tr>
+</tbody>
+</table>
+<p>By hand, P is <code>√(0² + 200²) = 200</code> units away in the raw coordinates. Q and R are only 3 and 4 away because they match the query in the cents column. S is farther away than P. With <code>k = 3</code>, Q, R and P vote B, B and A, so the prediction is B.</p>
+<p>Can the units alone change the prediction? Yes. Convert cents to dollars for both training rows and the query by dividing the second column by 100. Now P is 2 away, Q is 3 away, and S is <code>√(1² + 3²) = √10</code> away, a little over 3. R stays 4 away. The closest rows are now P, Q and S, giving votes A, B and A and a prediction of A. The labels and the underlying measurements did not change. Only the relative influence of the columns on distance changed.</p>
+
+<h2>Checking the Neighbors in Python</h2>
+<p>NumPy is a Python library for working with numeric arrays. We use it to show the distances by row before checking them with scikit-learn, a machine learning library. What does <code>fit</code> learn here? Unlike a model that fits a line, kNN keeps the labeled examples available for lookup. It may build a search structure, but the prediction still depends on the stored examples near the particular query.</p>
+<pre data-role="code" data-lang="python"><code>import numpy as np
+from sklearn.neighbors import KNeighborsClassifier
+
+X = np.array([[0, 200], [3, 0], [4, 0], [1, 300]])
+y = np.array(["A", "B", "B", "A"])
+rows = np.array(["P", "Q", "R", "S"])
+query = np.array([[0, 0]])
+
+for unit, divisors in [("cents", [1, 1]), ("dollars", [1, 100])]:
+    X_units = X / divisors
+    query_units = query / divisors
+    distances = np.linalg.norm(X_units - query_units, axis=1)
+    model = KNeighborsClassifier(n_neighbors=3, metric="euclidean").fit(X_units, y)
+    indices = model.kneighbors(query_units, return_distance=False)[0]
+    print(f"{unit}: train {X_units.tolist()}, query {query_units[0].tolist()}")
+    print("Distances:", ", ".join(f"{r}={d:.3f}" for r, d in zip(rows, distances)))
+    print("Neighbors:", ", ".join(rows[indices]))
+    print("Votes:", ", ".join(y[indices]), "| Prediction:", model.predict(query_units)[0])</code></pre>
+<pre data-role="output"><code>cents: train [[0.0, 200.0], [3.0, 0.0], [4.0, 0.0], [1.0, 300.0]], query [0.0, 0.0]
+Distances: P=200.000, Q=3.000, R=4.000, S=300.002
+Neighbors: Q, R, P
+Votes: B, B, A | Prediction: B
+dollars: train [[0.0, 2.0], [3.0, 0.0], [4.0, 0.0], [1.0, 3.0]], query [0.0, 0.0]
+Distances: P=2.000, Q=3.000, R=4.000, S=3.162
+Neighbors: P, Q, S
+Votes: A, B, A | Prediction: A</code></pre>
+<p>Does Euclidean distance measure the same thing as cosine similarity? No. Why not reuse the query at the origin from the worked example? Cosine similarity divides the dot product by the product of the vectors' lengths, and the origin has length zero, so that denominator is zero and its cosine similarity is undefined. We will switch to a nonzero query. For nonzero vectors, <b>cosine similarity</b> compares directions from the origin rather than straight-line separation. For a query at <code>(1, 0)</code>, <code>(3, 0)</code> points in the same direction and gets the higher cosine score. But <code>(1, 1)</code> is closer in Euclidean distance. That distinction matters if changing the overall size should leave a comparison unchanged, as when comparing proportions rather than absolute counts.</p>
+<pre data-role="code" data-lang="python"><code>from sklearn.metrics.pairwise import cosine_similarity
+
+direction_query = np.array([[1, 0]])
+comparison = np.array([[3, 0], [1, 1]])
+distances = np.linalg.norm(comparison - direction_query, axis=1)
+similarities = cosine_similarity(direction_query, comparison)[0]
+for point, distance, similarity in zip(comparison, distances, similarities):
+    print(f"{tuple(point.tolist())}: distance={distance:.3f}, cosine={similarity:.3f}")</code></pre>
+<pre data-role="output"><code>(3, 0): distance=2.000, cosine=1.000
+(1, 1): distance=1.000, cosine=0.707</code></pre>
+
+<h2>In Production</h2>
+<p>Should you choose a scale because it changes one prediction in a desirable direction? No. Choose a representation that makes sense for the measurements and compare it on labeled data held out from fitting. If you standardize each feature by subtracting its mean and dividing by its standard deviation, estimate those quantities on training rows only and reuse them on incoming rows. Check the incoming units as well: an upstream switch from cents to dollars can silently change the neighborhoods even if your model and preprocessing code are unchanged.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>Set <code>k = 1</code>. Does the prediction still change between the two units?
+<details><summary>Answer</summary>
+<p>Yes. With one neighbor, the single nearest label becomes the prediction.</p>
+<pre data-role="code" data-lang="python"><code>for unit, divisors in [("cents", [1, 1]), ("dollars", [1, 100])]:
+    nearest = KNeighborsClassifier(n_neighbors=1, metric="euclidean").fit(X / divisors, y)
+    print(f"{unit}: {nearest.predict(query / divisors)[0]}")</code></pre>
+<pre data-role="output"><code>cents: B
+dollars: A</code></pre>
+</details>
+</li>
+<li>Would converting only the training rows be enough if a new query had a nonzero value in the cents column?
+<details><summary>Answer</summary><p>No. The distance calculation would subtract dollar values from a cent value as if they shared a unit. Apply the same transform to both.</p></details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>What does <code>k</code> count?
+<details><summary>Answer</summary><p>The number of labeled training rows taking part in the prediction for one query, not the number of possible classes.</p></details>
+</li>
+<li>Why does rescaling just one feature change which rows are near?
+<details><summary>Answer</summary><p>It changes the size of that feature's squared differences relative to the others, which can reorder the distances.</p></details>
+</li>
+<li>Which comparison treats nonzero vectors pointing in the same direction as maximally similar even if they have different lengths?
+<details><summary>Answer</summary><p>Cosine similarity. Euclidean distance measures straight-line separation, so it can be nonzero for those vectors.</p></details>
+</li>
+</ol>
+
+<h2>Get the Code</h2>
+<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/MLSeries/KNearestNeighbors/notebook/KNearestNeighbors.ipynb">KNearestNeighbors.ipynb</a>.</p>
+<h2>Summary</h2>
+<p>What decides the prediction in equal-weight kNN? The labels of the closest <code>k</code> training points decide it. The distance rule and feature scales decide which rows get those votes, so treat both as part of the model.</p>

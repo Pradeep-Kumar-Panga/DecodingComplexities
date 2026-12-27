@@ -1,0 +1,90 @@
+<!-- {"slug":"random-forests","course":"machine-learning-a-to-z","date":"2026-12-24","labels":["Machine Learning"],"title":"Random Forests","excerpt":"Explain how random forests sample rows and features, then reconstruct a classifier's prediction from tree probabilities."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Explain how a bootstrap sample can repeat some training rows and omit others.</li>
+<li>Distinguish the bootstrap row samples shown in the code from per-split feature sampling configured by <code>max_features</code>.</li>
+<li>Reconstruct a scikit-learn random forest prediction by averaging tree probabilities.</li>
+</ul>
+
+<h2>Where the Trees Get Their Differences</h2>
+<p>A <b>decision tree</b> predicts by routing a row through feature questions until it reaches a <b>leaf</b>, a terminal group of training examples. A <b>random forest</b> combines many trees. Why train more than one instead of copying the same tree? Copies give the same prediction every time. The forest introduces differences during fitting so that some errors made by one tree may be offset by others. Combining trees can make predictions less sensitive to small changes in the training sample, but it cannot fix mistakes that the trees all share.</p>
+<p>First, in a forest with <b>bootstrapping</b> enabled, each tree draws its own set of training rows <b>with replacement</b>. Replacement means a row remains eligible for the next draw even after being selected. A sample can have the same length as the whole training set while repeating some rows and leaving others out. Second, at each split the tree searches for a question among randomly selected candidate features. Is that one feature subset for the entire tree? No. The selection happens at the node, so another node in the same tree may consider different features. Limiting the candidates makes it less likely that a strong feature will dominate every tree's splits. In scikit-learn, <code>max_features</code> controls the candidate budget; the search can inspect more features if needed to find a valid split.</p>
+
+<h2>Worked Example: Combining Leaf Probabilities</h2>
+<p>For classification, a tree can estimate class probabilities from the class proportions in the leaf the query reaches. With unweighted bootstrap draws, repeated rows count with their multiplicity. Suppose three trees reach leaves whose probabilities for A and B, respectively, are <code>(0.40, 0.60)</code>, <code>(1.00, 0.00)</code> and <code>(0.25, 0.75)</code>. The scikit-learn random forest classifier averages each column with equal weight across the trees. By hand, A gets <code>(0.40 + 1.00 + 0.25) / 3 = 0.55</code> and B gets <code>(0.60 + 0.00 + 0.75) / 3 = 0.45</code>, so the forest picks A.</p>
+<p>Would counting the trees' winning labels give the same answer? Not here. Their individual winners are B, A and B, so a hard vote would pick B. The average of probabilities retains how strongly each leaf favors a class; the hard vote discards that information. The classifier does not average class labels, even if the labels happen to be written as numbers.</p>
+
+<h2>Checking the Forest in Python</h2>
+<p>Can we see both sources of variation and check how they affect this query? Only partly. Scikit-learn, a machine learning library, exposes the rows each tree sampled and the feature it used at its root, and the code prints both. But the chosen root feature does not show which candidate features were drawn; this output also does not show feature choices at later nodes. The setting <code>max_features=1</code> configures the candidate-feature search at each split, but it does not make those candidate draws visible here. NumPy, a library for numerical arrays, collects the leaf estimates and averages them by class. The columns follow <code>forest.classes_</code>, the forest's class order.</p>
+<run>
+import numpy as np
+from sklearn.ensemble import RandomForestClassifier
+
+X = np.array([[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [2, 1], [3, 0], [3, 1]])
+y = np.array(list("AABAABBB"))
+query = np.array([[1, 0]])
+forest = RandomForestClassifier(
+    n_estimators=3, max_depth=1, max_features=1, bootstrap=True, random_state=0
+).fit(X, y)
+
+classes = forest.classes_
+print("Class order:", classes.tolist())
+tree_probabilities = []
+for i, (tree, sample) in enumerate(zip(forest.estimators_, forest.estimators_samples_), start=1):
+    in_leaf = tree.apply(X[sample]) == tree.apply(query)[0]
+    leaf_labels = y[sample][in_leaf]
+    leaf_fractions = (leaf_labels[:, None] == classes).mean(axis=0)
+    probabilities = tree.predict_proba(query)[0]
+    np.testing.assert_allclose(leaf_fractions, probabilities)
+    tree_probabilities.append(probabilities)
+    print(f"Tree {i}: sampled rows {sample.tolist()}, root feature {tree.tree_.feature[0]}")
+    print(f"  Query leaf labels: {''.join(leaf_labels)} | P(A)={probabilities[0]:.2f}, P(B)={probabilities[1]:.2f}")
+
+probabilities = np.array(tree_probabilities)
+mean = probabilities.mean(axis=0)
+np.testing.assert_allclose(mean, forest.predict_proba(query)[0])
+votes = probabilities.argmax(axis=1)
+print("Tree winners:", classes[votes].tolist())
+print("Hard-vote winner:", classes[np.bincount(votes).argmax()])
+print(f"Mean: [{mean[0]:.2f}, {mean[1]:.2f}]")
+print("Forest prediction:", forest.predict(query)[0])
+assert forest.predict(query)[0] == classes[mean.argmax()]
+</run>
+<p>The printed root features differ across these trees. They are the features used, not a log of every candidate inspected. The run checks a separate fact at prediction time: the probabilities reconstructed from the query's leaves agree with the forest's reported probabilities.</p>
+
+<h2>In Production</h2>
+<p>Is a larger forest a free improvement? No. A prediction must traverse all the trees and combine their outputs. More trees can stabilize the average, but each adds work and requires storage, and performance on unseen data may stop improving. Compare several tree counts on held-out examples and measure response time on the hardware where the model will run. Choose a forest that meets both the prediction and latency requirements rather than assuming more trees are better.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>Which training rows were repeated or omitted in the first tree's draw?
+<details><summary>Answer</summary>
+<run>
+first_sample = forest.estimators_samples_[0]
+counts = np.bincount(first_sample, minlength=len(X))
+print("Repeated row indices:", np.flatnonzero(counts > 1).tolist())
+print("Omitted row indices:", np.flatnonzero(counts == 0).tolist())
+</run>
+</details>
+</li>
+<li>If each tree assigns all of its probability to one class, can probability averaging and a hard vote give different unique winners?
+<details><summary>Answer</summary><p>No. In that case, each mean probability is exactly the fraction of trees voting for that class. Any tie would still need a tie-breaking rule.</p></details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>Why can a bootstrap sample omit a row even when the sample and training set have equal sizes?
+<details><summary>Answer</summary><p>Rows are drawn with replacement, so a repeated row can take the place of one that did not happen to be selected.</p></details>
+</li>
+<li>Is the random feature choice made at each prediction?
+<details><summary>Answer</summary><p>No. Candidate features are sampled while fitting a split. The fitted questions then route new inputs.</p></details>
+</li>
+<li>What does a scikit-learn forest classifier average before deciding the class?
+<details><summary>Answer</summary><p>It averages the trees' estimated probabilities for each class, then picks the class with the largest mean.</p></details>
+</li>
+</ol>
+
+<h2>Summary</h2>
+<p>Why can the forest disagree with the class that wins in the most trees? It averages class probabilities, not winning labels. Bootstrap row samples and per-split feature sampling help the trees differ; the prediction combines the estimates from their leaves.</p>

@@ -1,0 +1,154 @@
+<!-- {"slug":"f1-score","course":"machine-learning-a-to-z","date":"2026-12-24","labels":["Machine Learning","Mathematics"],"title":"F1 Score","excerpt":"Calculate F1 from precision and recall, and explain what a single combined score hides."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Calculate F1 from precision and recall or from the underlying counts.</li>
+<li>Explain how the harmonic mean responds when one metric is low.</li>
+<li>Compare F1 scores without losing sight of the errors behind them.</li>
+</ul>
+
+<h2>Combining Precision and Recall</h2>
+<p>Suppose a classifier flags parcels that may be damaged. An inspection gives the actual label: damaged is positive (<code>1</code>) and undamaged is negative (<code>0</code>). True positives (TP) are damaged parcels that were flagged, false positives (FP) are undamaged parcels that were flagged, and false negatives (FN) are damaged parcels that were missed. <b>Precision</b> is the fraction of flags that are right, <code>TP / (TP + FP)</code>, while <b>recall</b> is the fraction of actual damage that gets flagged, <code>TP / (TP + FN)</code>.</p>
+<p>Why not take the ordinary average of precision and recall? The ordinary, or arithmetic, mean adds the two values and divides by two. A large value can pull this average up even when the other value is low. <b>F1</b> uses the <b>harmonic mean</b> instead. For two positive values, take their reciprocals (one divided by each value), average the reciprocals, and then take the reciprocal of that average. The smaller input has a larger reciprocal and pulls the result closer to itself.</p>
+<p>Writing precision as <code>P</code> and recall as <code>R</code>, this gives <code>F1 = 2 / (1/P + 1/R) = 2 * P * R / (P + R)</code> when both rates are positive. Substituting the precision and recall formulas and simplifying gives <code>F1 = 2 * TP / (2 * TP + FP + FN)</code>. Precision is undefined when there are no predicted positives; recall is undefined when there are no actual positives. The count formula gives zero when its denominator is positive but there are no hits. If all three counts are zero, the F1 formula is undefined. These are mathematical definitions, not necessarily a library's reporting choice: scikit-learn's default <code>zero_division="warn"</code> reports an undefined F1 as <code>0</code> and emits a warning; setting <code>zero_division=0</code> makes that convention explicit.</p>
+
+<h2>Worked Example: Perfect Precision, Low Recall</h2>
+<p>Higher scores indicate stronger evidence of damage. Flag parcels whose scores are at or above a chosen cutoff, the <b>threshold</b>. At <code>0.90</code>, only one parcel is flagged. It is damaged, so precision is <code>1 / 1 = 1.00</code>. Three of the four damaged parcels are missed, so recall is <code>1 / 4 = 0.25</code>.</p>
+<p>Does a perfect precision score make this a strong F1? No. The arithmetic mean is <code>(1.00 + 0.25) / 2 = 0.625</code>, but the harmonic mean is <code>2 / (1 + 4) = 0.400</code>. From the counts we get the same result: <code>2 / (2 + 0 + 3)</code>. F1 makes the low recall harder to overlook, but the score alone does not tell you which metric was low.</p>
+
+<h2>Calculating F1 in Python</h2>
+<p>Do we have to calculate the two rates before calculating F1? No. Below we use the underlying counts, print both rates to explain the result, and verify the F1 value with scikit-learn, a Python machine-learning library. At <code>0.60</code>, parcels with scores equal to the cutoff are included, along with the parcels above it.</p>
+<pre data-role="code" data-lang="python"><code>from math import isclose
+from sklearn.metrics import f1_score
+
+actual = [1, 0, 1, 1, 0, 0, 1, 0, 0]
+scores = [0.95, 0.85, 0.75, 0.60, 0.60, 0.45, 0.35, 0.30, 0.10]
+
+def show_f1(threshold, y_true=actual, y_scores=scores):
+    predicted = [int(score &gt;= threshold) for score in y_scores]
+    tp = sum(y == 1 and p == 1 for y, p in zip(y_true, predicted))
+    fp = sum(y == 0 and p == 1 for y, p in zip(y_true, predicted))
+    fn = sum(y == 1 and p == 0 for y, p in zip(y_true, predicted))
+    denominator = 2 * tp + fp + fn
+    value = 2 * tp / denominator if denominator else None
+    print(f"Cutoff {threshold:.2f}: TP={tp}, FP={fp}, FN={fn}")
+    if tp + fp:
+        precision = tp / (tp + fp)
+        print(f"  Precision={precision:.2f}")
+    else:
+        precision = None
+        print("  Precision undefined (no flags)")
+    if tp + fn:
+        recall = tp / (tp + fn)
+        print(f"  Recall={recall:.2f}")
+    else:
+        recall = None
+        print("  Recall undefined (no actual positives)")
+    if precision is not None and recall is not None:
+        print(f"  Arithmetic mean={(precision + recall) / 2:.3f}")
+        if precision + recall:
+            print(f"  Harmonic mean from rates: {2 * precision * recall / (precision + recall):.3f}")
+        else:
+            print("  Harmonic-mean rate formula undefined (both rates are zero)")
+    if value is None:
+        print("  F1 formula undefined (zero denominator)")
+    else:
+        print(f"  F1 from counts: {2 * tp}/{denominator} = {value:.3f}")
+    reported_f1 = f1_score(y_true, predicted, zero_division=0)
+    print(f"  scikit-learn F1 (zero_division=0): {reported_f1:.3f}")
+    if value is None:
+        print("  Count-formula comparison: undefined")
+    else:
+        print("  Matches the count formula:", isclose(value, reported_f1))
+
+for cutoff in [0.90, 0.60]:
+    show_f1(cutoff)</code></pre>
+<pre data-role="output"><code>Cutoff 0.90: TP=1, FP=0, FN=3
+  Precision=1.00
+  Recall=0.25
+  Arithmetic mean=0.625
+  Harmonic mean from rates: 0.400
+  F1 from counts: 2/5 = 0.400
+  scikit-learn F1 (zero_division=0): 0.400
+  Matches the count formula: True
+Cutoff 0.60: TP=3, FP=2, FN=1
+  Precision=0.60
+  Recall=0.75
+  Arithmetic mean=0.675
+  Harmonic mean from rates: 0.667
+  F1 from counts: 6/9 = 0.667
+  scikit-learn F1 (zero_division=0): 0.667
+  Matches the count formula: True</code></pre>
+<p>The lower cutoff improves F1 from <code>0.400</code> to <code>0.667</code> on this sample: recall improves enough to offset the fall in precision for this particular score. This is a comparison of two operating points, not evidence that the lower cutoff is optimal or fits the team's costs.</p>
+
+<h2>In Production</h2>
+<p>Would the cutoff with the highest validation F1 automatically be the one to deploy? No. F1 combines precision and recall symmetrically and gives false alarms and misses the same coefficient in its count formula. That does not mean the two errors cost the same. If missing severe damage costs much more than inspecting an extra parcel, report recall and the number of missed cases alongside F1. Also track the number of flags, since two cutoffs with the same F1 may create different workloads.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>Does a cutoff of <code>0.30</code> beat <code>0.60</code> on F1? Which cutoff creates more false alarms?
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>show_f1(0.30)</code></pre>
+<pre data-role="output"><code>Cutoff 0.30: TP=4, FP=4, FN=0
+  Precision=0.50
+  Recall=1.00
+  Arithmetic mean=0.750
+  Harmonic mean from rates: 0.667
+  F1 from counts: 8/12 = 0.667
+  scikit-learn F1 (zero_division=0): 0.667
+  Matches the count formula: True</code></pre>
+<p>They tie: the count fractions are <code>8/12</code> and <code>6/9</code>, respectively. The lower cutoff catches the remaining damaged parcel but also makes more false alarms.</p>
+</details>
+</li>
+<li>Set the cutoff to <code>0.99</code>, so there are no flags. Can the count formula still give an F1 for this batch?
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>show_f1(0.99)</code></pre>
+<pre data-role="output"><code>Cutoff 0.99: TP=0, FP=0, FN=4
+  Precision undefined (no flags)
+  Recall=0.00
+  F1 from counts: 0/4 = 0.000
+  scikit-learn F1 (zero_division=0): 0.000
+  Matches the count formula: True</code></pre>
+<p>Yes. The batch still contains missed positives, so the denominator is nonzero and F1 is zero.</p>
+</details>
+</li>
+<li>What happens when a batch contains no actual positives? Compare making no flags with making one false alarm.
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>negative_actual = [0, 0, 0]
+negative_scores = [0.20, 0.10, 0.05]
+show_f1(0.50, y_true=negative_actual, y_scores=negative_scores)
+show_f1(0.15, y_true=negative_actual, y_scores=negative_scores)</code></pre>
+<pre data-role="output"><code>Cutoff 0.50: TP=0, FP=0, FN=0
+  Precision undefined (no flags)
+  Recall undefined (no actual positives)
+  F1 formula undefined (zero denominator)
+  scikit-learn F1 (zero_division=0): 0.000
+  Count-formula comparison: undefined
+Cutoff 0.15: TP=0, FP=1, FN=0
+  Precision=0.00
+  Recall undefined (no actual positives)
+  F1 from counts: 0/1 = 0.000
+  scikit-learn F1 (zero_division=0): 0.000
+  Matches the count formula: True</code></pre>
+<p>With no flags, precision, recall, and the F1 formula are all undefined; scikit-learn reports F1 as zero by its configured convention. With one false alarm, precision is <code>0/1 = 0</code>, recall remains undefined because there are no actual positives, and the F1 count formula is <code>0/1 = 0</code>. Neither case raises a division-by-zero exception.</p>
+</details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>Which mean does F1 use?
+<details><summary>Answer</summary><p>The harmonic mean of precision and recall, which sits closer to the smaller value when the two positive inputs differ.</p></details>
+</li>
+<li>If you learn that a batch contains more correctly unflagged parcels but the hits, false alarms, and misses are unchanged, does F1 change?
+<details><summary>Answer</summary><p>No. The count formula does not use correctly unflagged parcels.</p></details>
+</li>
+<li>Does an F1 tie mean two cutoffs have the same recall?
+<details><summary>Answer</summary><p>No. Different combinations of precision and recall can produce the same F1.</p></details>
+</li>
+</ol>
+
+<h2>Get the Code</h2>
+<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/MLSeries/F1Score/notebook/F1Score.ipynb">F1Score.ipynb</a>.</p>
+<h2>Summary</h2>
+<p>F1 combines precision and recall with a harmonic mean, or equivalently divides twice the hits by twice the hits plus the false alarms and misses. It exposes imbalance between precision and recall more strongly than their arithmetic mean, but cannot show which error dominates or how costly it is.</p>

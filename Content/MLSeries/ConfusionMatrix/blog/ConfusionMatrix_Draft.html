@@ -1,0 +1,105 @@
+<!-- {"slug":"confusion-matrix","course":"machine-learning-a-to-z","date":"2026-12-24","labels":["Machine Learning"],"title":"Confusion Matrix","excerpt":"Count the four outcomes of a binary classifier and read which mistakes it makes from a confusion matrix."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Turn a score into a binary prediction using a threshold.</li>
+<li>Count correct decisions, false alarms, and missed cases in a confusion matrix.</li>
+<li>Read the actual and predicted class totals without mixing up the axes.</li>
+</ul>
+
+<h2>The Four Outcomes</h2>
+<p>A <b>binary classifier</b> assigns each case to one of two categories. Suppose parcels are checked for damage. The <b>actual label</b> records what an inspection found: damaged is the positive class, written as <code>1</code>, and undamaged is the negative class, written as <code>0</code>. The classifier gives each parcel a score, where a higher value indicates stronger evidence of damage. A <b>threshold</b> turns that score into a decision: flag the parcel as damaged if its score is at or above the threshold.</p>
+<p>Does “positive” mean the model was right? No. Positive names the class we care about; true or false tells us whether the prediction agrees with the actual label. A <b>true positive</b> (TP) is a damaged parcel we flag, and a <b>true negative</b> (TN) is an undamaged parcel we leave unflagged. A <b>false positive</b> (FP) is an undamaged parcel we flag, and a <b>false negative</b> (FN) is a damaged parcel we miss. Each parcel contributes to exactly one of those counts.</p>
+<p>A <b>confusion matrix</b> arranges those counts in a table. Here rows are actual labels and columns are predicted labels, with the negative class first on both axes. When those orders match, the diagonal cells contain correct predictions and the off-diagonal cells contain mistakes.</p>
+
+<h2>Worked Example: Counting Parcel Decisions</h2>
+<p>Use a threshold of <code>0.60</code> for the parcels below. One parcel of each actual class scores exactly <code>0.60</code>, so both are flagged. Is that a contradiction? No. The threshold only looks at scores, not at the result of the inspection. One of those decisions becomes a true positive and the other becomes a false positive.</p>
+<p>Read down the scores. The flagged group contains three damaged parcels and two undamaged parcels. The unflagged group contains one damaged parcel and three undamaged parcels. Put the damaged parcels in the actual-positive row, then separate the miss on the left from the three hits on the right. Do the same for the actual-negative row: put three correct decisions on the left and two false alarms on the right.</p>
+<table>
+<thead><tr><th>Actual label</th><th>Predicted undamaged</th><th>Predicted damaged</th></tr></thead>
+<tbody>
+<tr><th scope="row">Undamaged</th><td>3 (TN)</td><td>2 (FP)</td></tr>
+<tr><th scope="row">Damaged</th><td>1 (FN)</td><td>3 (TP)</td></tr>
+</tbody>
+</table>
+<p>The damaged row sums to four actual damaged parcels. The predicted-damaged column sums to five flagged parcels. These totals answer different questions: how much damage there was and how much work the flags created.</p>
+
+<h2>Counting in Python</h2>
+<p>How do we send each parcel to the correct cell? Use the actual label to select a row and the prediction to select a column; then add one. The code prints each decision before showing the table. It also checks the result with scikit-learn, a Python machine-learning library. Passing <code>labels=[0, 1]</code> fixes the order on both axes, even if a class is absent in a batch.</p>
+<pre data-role="code" data-lang="python"><code>from sklearn.metrics import confusion_matrix
+
+actual = [1, 0, 1, 1, 0, 0, 1, 0, 0]
+scores = [0.95, 0.85, 0.75, 0.60, 0.60, 0.45, 0.35, 0.30, 0.10]
+threshold = 0.60
+predicted = [int(score &gt;= threshold) for score in scores]
+matrix = [[0, 0], [0, 0]]
+
+print("Score | Actual | Predicted")
+for score, truth, decision in zip(scores, actual, predicted):
+    matrix[truth][decision] += 1
+    print(f"{score:.2f}  |   {truth}    |     {decision}")
+
+(tn, fp), (fn, tp) = matrix
+print("Rows = actual, columns = predicted (class order: 0, 1)")
+print("Confusion matrix:", matrix)
+print(f"TN={tn}, FP={fp}, FN={fn}, TP={tp}")
+print("Actual damaged:", fn + tp)
+print("Flagged damaged:", fp + tp)
+print("Correct decisions:", tn + tp)
+print("Matches scikit-learn:", matrix == confusion_matrix(actual, predicted, labels=[0, 1]).tolist())</code></pre>
+<pre data-role="output"><code>Score | Actual | Predicted
+0.95  |   1    |     1
+0.85  |   0    |     1
+0.75  |   1    |     1
+0.60  |   1    |     1
+0.60  |   0    |     1
+0.45  |   0    |     0
+0.35  |   1    |     0
+0.30  |   0    |     0
+0.10  |   0    |     0
+Rows = actual, columns = predicted (class order: 0, 1)
+Confusion matrix: [[3, 2], [1, 3]]
+TN=3, FP=2, FN=1, TP=3
+Actual damaged: 4
+Flagged damaged: 5
+Correct decisions: 6
+Matches scikit-learn: True</code></pre>
+
+<h2>In Production</h2>
+<p>Can the matrix be updated the moment a parcel is flagged? Not if the inspection result has yet to arrive. Pair every prediction with the eventual result for the same parcel, using a parcel identifier rather than relying on row order. A pending result is not a negative label. If the team inspects flagged parcels more often than unflagged parcels, the table from inspected parcels may hide misses in the uninspected group. Track label coverage and the threshold used so the team knows what each reported matrix represents.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>Raise the threshold to <code>0.90</code>. Which error goes away, and what happens to the other?
+<details><summary>Answer</summary>
+<pre data-role="code" data-lang="python"><code>higher_predictions = [int(score &gt;= 0.90) for score in scores]
+higher_matrix = confusion_matrix(actual, higher_predictions, labels=[0, 1])
+print(higher_matrix.tolist())
+print(f"FP: {fp} to {higher_matrix[0, 1]}; FN: {fn} to {higher_matrix[1, 0]}")</code></pre>
+<pre data-role="output"><code>[[5, 0], [3, 1]]
+FP: 2 to 0; FN: 1 to 3</code></pre>
+<p>The higher cutoff removes the false alarms but misses more damaged parcels.</p>
+</details>
+</li>
+<li>Which cells would trade places if you transposed the matrix, swapping its rows and columns?
+<details><summary>Answer</summary><p>The off-diagonal cells, false positives and false negatives, trade places. The diagonal stays put, which is why checking only the count of correct decisions would not reveal the swap.</p></details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>Which outcome is a damaged parcel with a score below the threshold?
+<details><summary>Answer</summary><p>A false negative, since damage is present but the prediction is negative.</p></details>
+</li>
+<li>Where do you find how many parcels were actually undamaged?
+<details><summary>Answer</summary><p>Sum the actual-undamaged row: true negatives plus false positives.</p></details>
+</li>
+<li>What detail must you check before naming a cell in an unfamiliar confusion matrix?
+<details><summary>Answer</summary><p>Check which axis is actual and which is predicted, and check the label order along both axes.</p></details>
+</li>
+</ol>
+
+<h2>Get the Code</h2>
+<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/MLSeries/ConfusionMatrix/notebook/ConfusionMatrix.ipynb">ConfusionMatrix.ipynb</a>.</p>
+<h2>Summary</h2>
+<p>A confusion matrix separates hits, correct rejections, false alarms, and misses. Fix the positive class and threshold rule first, then compare each prediction with its actual label. Read the axes before interpreting a cell and keep the class totals visible when reporting the counts.</p>
