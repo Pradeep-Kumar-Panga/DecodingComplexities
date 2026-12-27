@@ -3,6 +3,7 @@ import type { PostMeta } from "@/lib/posts";
 import { sectionOf } from "@/lib/sections";
 
 const COVER_STYLE: Record<string, string> = {
+  daily: "from-cyan-950 via-teal-800 to-brand-600",
   "ml-and-math": "from-brand-900 via-brand-700 to-brand-500",
   python: "from-brand-900 via-slate-800 to-brand-500",
   "ibm-i": "from-slate-900 via-slate-800 to-brand-700",

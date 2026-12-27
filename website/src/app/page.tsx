@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { getAllPosts, getTopics, formatDate } from "@/lib/posts";
-import { getLatestPosts } from "@/lib/feed";
+import { getLatestDailyPosts, getLatestEvergreenPosts } from "@/lib/feed";
 import { SITE } from "@/lib/site";
 import { PostCard } from "@/components/PostCard";
 import { PostCover } from "@/components/PostCover";
@@ -18,9 +18,15 @@ export const metadata: Metadata = {
 
 export default function Home() {
   const posts = getAllPosts();
-  const [featured, ...rest] = getLatestPosts();
-  const alsoNew = rest.slice(0, 4);
-  const latest = rest.slice(4, 10);
+  const dailyPosts = getLatestDailyPosts();
+  const evergreenPosts = getLatestEvergreenPosts();
+  const featured = dailyPosts[0] ?? evergreenPosts[0];
+  const hasDailyHero = dailyPosts.length > 0;
+  const railDaily = dailyPosts.slice(1, 5);
+  const railFill = evergreenPosts.slice(0, Math.max(0, 4 - railDaily.length));
+  const alsoNew = [...railDaily, ...railFill];
+  const alsoNewIds = new Set(alsoNew.map((p) => p.id));
+  const latest = evergreenPosts.filter((p) => p.id !== featured.id && !alsoNewIds.has(p.id)).slice(0, 6);
   const topics = getTopics().slice(0, 10);
 
   return (
@@ -29,7 +35,13 @@ export default function Home() {
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{SITE.tagline}</h1>
         <p className="mt-3 text-slate-600 dark:text-slate-400">{SITE.description}</p>
         <div className="mt-5 flex flex-wrap gap-3">
-          <Link href="/ml-and-math" className="rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">
+          <Link href="/daily" className="rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-700">
+            Daily briefs
+          </Link>
+          <Link
+            href="/ml-and-math"
+            className="rounded-full border border-slate-300 px-5 py-2.5 text-sm font-semibold hover:border-brand-400 dark:border-slate-700"
+          >
             Start with AI &amp; ML
           </Link>
           <Link
@@ -57,7 +69,7 @@ export default function Home() {
           </div>
           <div className="space-y-3 p-6">
             <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">
-              <span id="latest-heading">Latest post</span>
+              <span id="latest-heading">{hasDailyHero ? "Latest daily brief" : "Latest post"}</span>
               <span className="text-slate-400">·</span>
               <span className="font-normal normal-case text-slate-500 dark:text-slate-400">
                 {formatDate(featured.published)} · {featured.readingMinutes} min read
@@ -67,12 +79,21 @@ export default function Home() {
               {featured.title}
             </h2>
             <p className="text-slate-600 dark:text-slate-400">{featured.excerpt}</p>
-            <span className="inline-block text-sm font-semibold text-brand-700 dark:text-brand-300">Read the post →</span>
+            <span className="inline-block text-sm font-semibold text-brand-700 dark:text-brand-300">
+              {hasDailyHero ? "Read the brief →" : "Read the post →"}
+            </span>
           </div>
         </Link>
 
         <aside className="lg:col-span-2">
-          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Also new</h2>
+          <div className="mb-3 flex items-baseline justify-between">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              {railDaily.length === 4 ? "Recent daily briefs" : "Also new"}
+            </h2>
+            <Link href="/daily" className="text-xs font-semibold text-brand-700 hover:underline dark:text-brand-300">
+              All briefs →
+            </Link>
+          </div>
           <ul className="divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
             {alsoNew.map((p) => (
               <li key={p.id}>
@@ -107,7 +128,7 @@ export default function Home() {
 
       <section className="mt-14">
         <div className="mb-5 flex items-baseline justify-between">
-          <h2 className="text-xl font-bold">More recent posts</h2>
+          <h2 className="text-xl font-bold">Latest guides &amp; tutorials</h2>
           <Link href="/blog" className="text-sm font-semibold text-brand-700 dark:text-brand-300">
             Browse all {posts.length} posts →
           </Link>

@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { getNeighbors, getRelated, formatDate, type Post } from "@/lib/posts";
+import { getLatestDailyPosts } from "@/lib/feed";
 import { getCourseContext } from "@/lib/courses";
 import { getPathContext } from "@/lib/paths";
-import { sectionOf } from "@/lib/sections";
+import { isDailyPost, sectionOf } from "@/lib/sections";
 import { SITE } from "@/lib/site";
 import { TopicChip } from "@/components/TopicChip";
 import { PostCard } from "@/components/PostCard";
@@ -14,7 +15,16 @@ import { hubOfPost } from "@/lib/hubs";
 
 export function PostView({ post }: { post: Post }) {
   const section = sectionOf(post);
-  const { topic, earlier, later } = getNeighbors(post);
+  const daily = isDailyPost(post);
+  const dailySeries = daily ? getLatestDailyPosts() : [];
+  const dailyIdx = daily ? dailySeries.findIndex((p) => p.id === post.id) : -1;
+  const { topic, earlier, later } = daily
+    ? {
+        topic: "Daily Brief",
+        earlier: dailyIdx >= 0 ? dailySeries[dailyIdx + 1] : undefined,
+        later: dailyIdx > 0 ? dailySeries[dailyIdx - 1] : undefined,
+      }
+    : getNeighbors(post);
   const related = getRelated(post);
   const courseCtx = getCourseContext(post);
   const pathCtx = courseCtx ? null : getPathContext(post);
@@ -60,6 +70,12 @@ export function PostView({ post }: { post: Post }) {
             </>
           )}
         </nav>
+
+        {daily && !courseCtx && !pathCtx && (
+          <p className="mb-4 inline-block rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-800 dark:bg-teal-950 dark:text-teal-200">
+            Daily Brief · Research &amp; Engineering
+          </p>
+        )}
 
         {courseCtx && (
           <p className="mb-4 inline-block rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-800 dark:bg-brand-950 dark:text-brand-200">
