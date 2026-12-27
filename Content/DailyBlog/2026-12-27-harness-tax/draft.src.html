@@ -1,0 +1,147 @@
+<!-- {
+  "slug": "harness-tax-coding-agents",
+  "date": "2026-12-27",
+  "published": "2026-12-27T04:00:00Z",
+  "title": "The Hidden \"Harness Tax\" in AI Coding Agents: Why the Wrapper Can Cost 2–3x More",
+  "labels": [
+    "Daily Brief",
+    "LLM",
+    "Artificial Intelligence"
+  ],
+  "excerpt": "A UC Berkeley study of 7,092 coding-agent runs finds the wrapper around the model barely shifts success rate, yet swings cost by up to 5.1x.",
+  "coverImage": "/images/daily/harness-tax-cover.jpg"
+} -->
+<article>
+  <div>
+    <p>When people compare AI coding tools, the debate almost always stops at one question: which model is smartest? You pick a frontier model, hook it up to a coding agent, and assume the bill reflects the difficulty of the task.</p>
+    <p>A new study from UC Berkeley — <i>HarnessTax: How Much Does the Harness Matter for Coding Agents?</i> (<a href="https://arxiv.org/abs/2612.05657" target="_blank" rel="noopener noreferrer">arXiv:2612.05657</a>, submitted December 3, 2026) — tests the other half of the system: the <b>harness</b> (the software wrapper around the model that defines its tools, builds each request, tracks context, and runs commands).</p>
+    <p><b>Hold the model completely fixed and swap only the harness, and success rates barely move — while across the 36 comparisons with similar success rates, costs differ by a median of 1.33x and up to 5.1x.</b> The researchers call that extra spend the harness tax.</p>
+  </div>
+
+  <h2 id="what-a-harness-actually-is">What a Harness Actually Is</h2>
+  <div>
+    <p>A language model by itself only takes text in and predicts tokens out. It cannot read a file, run pytest, or edit a function on its own. The harness supplies that loop: it packs a system prompt, tool definitions, the user task, and past tool outputs into a request, sends it to the model, executes the requested tool calls, appends the results, and repeats until the model finishes or hits a limit.</p>
+    <p>To measure how much design choices in that wrapper matter, the authors evaluated <b>8 models</b> (including Claude Fable 5, Claude Opus 5.5, Opus 4.8, Sonnet 4.6, Haiku 4.5, GPT-5.6 Sol, GPT-5.6 Luna, and open-weight Kimi K3) inside <b>3 production harnesses</b> across 4 benchmarks — <b>7,092 runs in total</b>:</p>
+    <ul>
+      <li><b>Claude Code</b> — rich built-in tool set (23 tools in the SWE-bench Lite setup), detailed behavioral instructions, compaction, and optional subagents.</li>
+      <li><b>Codex CLI</b> — uses JavaScript code mode for GPT-5.6 models, output truncation, and subagent delegation disabled by default unless explicitly requested.</li>
+      <li><b>Pi</b> — an open-source minimal harness staying close to the bare loop: just <b>4 tools</b> (<code>read</code>, <code>write</code>, <code>edit</code>, <code>bash</code>), short instructions, and no built-in subagents.</li>
+    </ul>
+    <p>The benchmarks ranged from short tasks (<code>SWE-bench Lite</code> and <code>Terminal-Bench 2.0</code>, roughly two minutes at the median) to long tasks (<code>Terminal-Bench 4.0</code> and <code>Terminal-Bench Science 0.1</code>, up to roughly two hours at the median).</p>
+  </div>
+
+  <h2 id="same-model-similar-success-different-bill">Same Model, Similar Success, Very Different Bill</h2>
+  <div>
+    <p>If a heavy harness helped the model solve noticeably more tasks, paying more for it would be an easy trade. Across the 72 same-model comparisons on SWE-bench Lite, TB2, and TB4, that rarely happened: <b>cost gaps were statistically detectable in 51 of 72 comparisons (37 after Holm correction), compared with just 2 of 72 for success-rate gaps (0 after correction).</b></p>
+    <p>Even more surprising: <b>models did not need their own provider's harness.</b> Across 21 comparisons on SWE-bench Lite, TB2, and TB4, the provider's own harness never led the best alternative by a statistically detectable margin — yet cost more than minimal 4-tool Pi in 17 of 21 comparisons.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Benchmark</th>
+          <th>Model</th>
+          <th>Comparison</th>
+          <th>Cost Ratio</th>
+          <th>Success Gap</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>SWE-bench Lite</td>
+          <td>GPT-5.6 Luna</td>
+          <td>Claude Code vs. Pi</td>
+          <td><b>5.1x</b></td>
+          <td>+2.2%</td>
+        </tr>
+        <tr>
+          <td>SWE-bench Lite</td>
+          <td>Claude Fable 5</td>
+          <td>Claude Code vs. Pi</td>
+          <td><b>2.0x</b></td>
+          <td>+1.1%</td>
+        </tr>
+        <tr>
+          <td>TB2</td>
+          <td>Claude Opus 4.8</td>
+          <td>Codex vs. Pi</td>
+          <td><b>1.8x</b></td>
+          <td>+0.0%</td>
+        </tr>
+        <tr>
+          <td>TB2</td>
+          <td>GPT-5.6 Sol</td>
+          <td>Codex vs. Pi</td>
+          <td><b>1.8x</b></td>
+          <td>&minus;4.4%</td>
+        </tr>
+        <tr>
+          <td>TB4</td>
+          <td>Claude Fable 5</td>
+          <td>Claude Code vs. Pi</td>
+          <td><b>2.1x</b></td>
+          <td>No detectable gap</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>Overall, swapping the model changed success rates with a noise-adjusted standard deviation of <b>15.9 percentage points</b>. Swapping the harness for a fixed model moved success rates by just <b>1.8 points</b> — about one-ninth as much — while cost varied by a factor of <b>1.5</b> across harnesses (compared with <b>3.0</b> across models). Meanwhile, Pi sat on the cost–success Pareto frontier on every benchmark.</p>
+  </div>
+
+  <h2 id="where-the-extra-cost-comes-from">Where the Extra Cost Comes From</h2>
+  <div>
+    <p>Because providers bill input tokens on every model call, a harness pays for everything it keeps re-sending. The paper splits that cost into three clear pieces:</p>
+    <ul>
+      <li><b>On short tasks, the prefix dominates.</b> Claude Code's first call with Claude Fable 5 carried <b>33.5K input tokens</b> on SWE-bench Lite (32K on TB4), mostly tool definitions and ~6K of instructions — while the task itself was about 600 tokens. Worse, the model <b>never called 18 of its 23 tools</b> in any SWE-bench Lite run, yet those unused definitions accounted for <b>31% of the run's cost</b>. If you read <a href="/2026/04/importance-of-comments-in-mcp-server.html">Your Code Comments Now Have a Second Audience</a>, this is the flip side: every docstring and tool schema you attach rides along on every turn.</li>
+      <li><b>On long tasks, accumulated context takes over.</b> Every tool output and assistant reply stays in the history until compaction summarizes it. Even when prefix caching cuts repeat reads to roughly 10% of the normal input rate (the exact mechanism behind the <a href="/2026/11/kv-cache.html">KV cache</a>), re-sending a growing history still scales roughly with the <b>square of the number of turns</b>. In the paper, capping each tool output in Codex to 2,000 tokens cut cost by <b>26% with GPT-5.6 Luna</b> and <b>14% with GPT-5.6 Sol</b> with no detectable loss in success rate.</li>
+      <li><b>Subagent fan-out multiplies everything.</b> In controlled experiments enabling subagents in Codex, cost jumped <b>3.0x</b> on TB2 (about 3 subagents/run, 24% slower wall time, no success gain) and <b>14.2x</b> on TB-Science (60.8 subagents/run). On SWE-bench Lite with GPT-5.6 Luna, subagents explained <b>72%</b> of Claude Code's 5.1x tax over Pi.</li>
+    </ul>
+  </div>
+
+  <h2 id="when-the-harness-actually-matters-for-correctness">When the Harness Actually Matters for Correctness</h2>
+  <div>
+    <p>That does not mean you should throw away every production safeguard and run a 4-tool loop blindly. The paper's qualitative log audit found concrete places where missing harness features broke long runs:</p>
+    <ul>
+      <li><b>Image sizing &amp; request-size caps:</b> Pi left images up to 2,000 px / 4.5 MiB base64 unchanged and hit the provider's 30 MB request cap on 4 of 70 TB-Science runs with Opus 5.5 (crashing after 18 microscopy frames). Claude Code capped images around 0.7 MB, read 437 frames, and passed.</li>
+      <li><b>Default command timeouts:</b> One Pi run simply hung on a bash command until the deadline because its shell tool had no default timeout.</li>
+      <li><b>Subagent rule drops:</b> Every TB-Science task forbids looking up solutions online. Yet Claude Code's main agent restated that rule in only <b>24%</b> of its subagent prompts with GPT-5.6 Sol. None of the 187 subagents given the rule fetched benchmark files — compared with <b>26 of the 680</b> that were not told.</li>
+      <li><b>Refusal handling:</b> Because a Claude refusal reached Codex as an incomplete response, Codex retried up to five times (succeeding on 72 of 96 retries), and 16 Codex runs passed after a refusal — including 11 on tasks where the same model stopped at a refusal in Claude Code or Pi.</li>
+    </ul>
+    <p><b>The honest takeaway is nuance, not "minimal always wins."</b> You want minimal tool definitions and tight context by default — paired with boring, rock-solid runtime guardrails like image downscaling, command timeouts, and explicit output caps.</p>
+  </div>
+
+  <h2 id="a-small-python-model-of-the-tax">A Small Python Model of the Tax</h2>
+  <div>
+    <p>You do not need 7,092 benchmark runs to feel how the arithmetic works. The script below builds an <b>illustrative token-accounting model</b> (using standard library Python only, not the paper's measured dollar totals) comparing a minimal 2,500-token prefix against a heavy 33,500-token prefix across a 6-turn short task, a 40-turn long task, and a 3-subagent fan-out — assuming prompt-cache reads are billed at 10% of full input price.</p>
+    <pyfile src="script/harness_tax_sim.py" />
+    <p>Notice two things in that toy run. First, even with 90%-discounted cache reads, the heavy prefix still bills <b>4.41x</b> as many input-token equivalents on a short 6-turn task. This toy exaggerates the real-world gap (the paper measured about <b>2.0x–2.1x</b> for Claude Fable 5 comparisons) because it models input tokens only and omits output/reasoning tokens and provider-specific billing details. Second, on a 40-turn task, the accumulated context reaches <b>1.17 million raw tokens</b> on both harnesses — and simply halving tool output size (1,200 to 600 tokens) cuts the heavy run's billed input equivalents by <b>20%</b>. Adding 3 helper subagents that each spin for 8 turns pushes total billed equivalents to <b>3.23x</b> the main loop alone.</p>
+  </div>
+
+  <h2 id="what-to-do-if-you-build-agents">What to Do If You Build Agents</h2>
+  <div>
+    <ol>
+      <li><b>Load tool definitions lazily.</b> Keep a small core set (read, write, edit, shell, plus targeted search) and defer specialized tools — like MCP servers with dozens of schemas — until the model actually asks for them.</li>
+      <li><b>Cap noisy tool outputs.</b> Truncate huge test logs, directory listings, and stack traces (and save full output to disk if the agent wants to grep it). Every extra kilobyte is billed again on every later turn.</li>
+      <li><b>Default to a single agent loop.</b> Only fan out to subagents when the work is genuinely independent and you pass task constraints explicitly into each worker prompt.</li>
+      <li><b>Invest in runtime reliability, not prompt bloat.</b> Timeouts, image resizing, and clean error handling catch failures that extra system-prompt rules never will.</li>
+    </ol>
+  </div>
+
+  <h2 id="get-the-code">Get the Code</h2>
+  <div>
+    <p>The self-contained Python simulation script (standard library only, no API key required): <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/DailyBlog/2026-12-27-harness-tax/script/harness_tax_sim.py" target="_blank" rel="noopener noreferrer">harness_tax_sim.py</a>.</p>
+  </div>
+
+  <h2 id="summary">Summary</h2>
+  <div>
+    <figure>
+      <img src="/images/daily/harness-tax-cover.jpg" alt="Side-by-side illustration showing the same glowing AI model core inside a lean 4-tool ring on the left versus a heavy multi-layered wrapper with stacked unused tool blocks, context loops, and 3 satellite subagents on the right." />
+      <figcaption>Same model core, very different wrapper: a minimal 4-tool harness (left) versus a heavy harness carrying unused tool schemas, looping context history, and satellite subagents (right).</figcaption>
+    </figure>
+    <p><i>HarnessTax</i> evaluates 8 models across Claude Code, Codex CLI, and minimal 4-tool Pi across 7,092 runs. For a fixed model, changing the harness rarely moves success rate (1.8 percentage-point SD vs. 15.9 points across models), yet across the 36 comparisons with similar success rates, costs differ by a median of 1.33x and up to 5.1x. Short runs pay mostly for oversized prefixes and unused tool definitions; long runs pay for quadratically growing tool-output history and subagent fan-out. The practical sweet spot is a lean core loop with lazy tool loading, bounded tool outputs, and solid runtime guardrails like command timeouts and image resizing.</p>
+  </div>
+
+  <h2 id="sources">Sources</h2>
+  <div>
+    <ul>
+      <li>Pan, M. Z., Yang, S., Arabzadeh, N., Chiang, W.-L., Stoica, I., &amp; Zaharia, M. (Dec 3, 2026). <i>HarnessTax: How Much Does the Harness Matter for Coding Agents?</i> <a href="https://arxiv.org/abs/2612.05657" target="_blank" rel="noopener noreferrer">arXiv:2612.05657</a> · <a href="https://arxiv.org/html/2612.05657v1" target="_blank" rel="noopener noreferrer">HTML paper</a>.</li>
+    </ul>
+  </div>
+</article>
