@@ -137,9 +137,14 @@ Every daily post gets `"Daily Brief"` **plus** 1–2 subject tags (e.g. `["Daily
 5. **Post badge:** Every brief currently shows the uniform `"Daily Brief · Research & Engineering"` badge.
 6. **Day 1 post:** *HarnessTax* (`arXiv:2612.05657`) with `harness_tax_sim.py` and `harness-tax-cover.jpg`.
 
-## 4. Deferred / Next Steps Before Scaling
+## 4. Day 2+ Automation & Deferred Items
 
-- **Required fact-check gate (add to daily workflow / skill):** Fetch the primary paper or official lab blog and verify **every number, comparison scope, and causal claim** line-by-line before committing. (Even Day 1 caught three scope/wording errors during review.)
-- **Source-file pipeline:** Add a `.src.html` (or Markdown) + build step modeled on `website/scripts/build-lessons.mjs` so daily briefs are never hand-maintained as pre-highlighted JSON.
-- **`/daily` archive enhancements (deferred):** Month grouping, source-type filters (Paper / Big Tech / Agents / Emerging Tech), and per-type badge labels.
-- **External plan alignment:** Record whether the daily series sits alongside or ahead of the ML course in your external `current-plan.md` (not stored in this repository) so future sessions stay aligned.
+- **Built (`chore/daily-brief-pipeline`):**
+  - `website/scripts/build-daily.mjs` compiles `Content/DailyBlog/<YYYY-MM-DD-slug>/draft.src.html` (with `<pyfile src="..." />` auto-run + Shiki `github-dark` highlighting + `dc-daily-` ID guard + `coverImage` check) into `website/content/posts/YYYY-MM-<slug>.json`.
+  - `Content/DailyBlog/2026-12-27-harness-tax/draft.src.html` backfilled for Day 1.
+  - `Content/DailyBlog/carryover.md` keeps a capped pool (max 5 items, 14-day expiry) compared fresh each day.
+  - Reusable skills: **`daily-brief-publish`** (Option A: scan → rank vs. carryover → skip if weak → draft → build & verify locally → draft PR with Claim Verification Table) and **`daily-brief-review`** (explicit Day-1-derived pre-PR review checklist).
+  - Daily schedule: **7:00 AM IST** (`0 7 * * *`, `Asia/Kolkata`).
+- **Deferred:**
+  - `/daily` archive enhancements: month grouping, source-type filters (Paper / Big Tech / Agents / Emerging Tech), and per-type badge labels.
+  - External plan alignment: record the daily series decision in external `current-plan.md` (not stored in this repository) so future sessions and `/publish-lesson` stay aligned.
