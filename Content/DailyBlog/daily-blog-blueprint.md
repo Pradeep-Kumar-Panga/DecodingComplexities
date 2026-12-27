@@ -48,6 +48,10 @@ Notes:
   - Output: `<pre data-role="output"><code>...</code></pre>` (styled automatically with the light-blue left accent bar and `"OUTPUT"` label).
 - Optional deeper notes/math derivations: `<details><summary>...</summary>...</details>`.
 - Math (when helpful): KaTeX `.math-display` / `.math-inline`.
+- **Cover image / summary illustration (recommended for every daily brief):**
+  - Save a `16:9` asset under `website/public/images/daily/<slug>-cover.jpg` (or `.png`) and set `"coverImage": "/images/daily/<slug>-cover.jpg"` so it automatically appears on the **homepage hero**, **`/daily` cards**, and **`Keep reading` cards**.
+  - Reuse it inside a `<figure>` + `<figcaption>` in `## Summary` so readers see the visual takeaway inside the post as well.
+  - Design rule: use **text-free editorial/conceptual art** for generated images (avoids garbled AI text and stays legible at thumbnail size); use Python/SVG charts when showing exact measured numbers.
 
 ### Voice & Narrative Arc (matching `KVCache`, `Top-k`, `RAG Chunking`, `MCP Docstrings`)
 1. **Concrete opening hook** (2–3 short paragraphs) — start with a real intuition or surprising observation, define jargon immediately in parentheses, state the core thesis in bold.
