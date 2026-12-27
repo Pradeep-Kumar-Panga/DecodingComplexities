@@ -1,0 +1,126 @@
+<!-- {"slug":"naive-bayes","course":"machine-learning-a-to-z","date":"2026-12-24","labels":["Machine Learning"],"title":"Naive Bayes","excerpt":"Classify a document by comparing Naive Bayes scores built from class frequencies and smoothed word counts."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Explain the conditional independence assumption in a word-count model.</li>
+<li>Use add-one smoothing and a class prior to score a document by hand.</li>
+<li>Check the resulting class scores and probabilities against a fitted model.</li>
+</ul>
+
+<h2>Score the Words Within Each Class</h2>
+<p>Naive Bayes classifies an item by comparing its probability of belonging to each possible class. In a text classifier, let <code>c</code> be a candidate class and let the observed evidence be the word counts in a document. Bayes' theorem says that the class probability given the evidence is the <b>prior</b> <code>P(c)</code> times the <b>likelihood</b> of the evidence under that class, divided by the overall probability of the evidence. The prior here is the fraction of training documents labeled with that class.</p>
+<p>Do we have to count whole documents that match word for word? No. <b>Multinomial Naive Bayes</b> treats the word tokens as draws from a class-specific distribution. Once the class is fixed, the model treats each draw as independent of the other draws. That's the “naive” assumption: it does not say words are independent across the whole dataset or that real writers choose words independently. The model multiplies a probability for each occurrence of a word, so repeats count and word order does not.</p>
+<p>Our <b>class score</b> is the prior times that product. A word-count pattern can be obtained in different orders, which adds the same multiplicative factor to the likelihood for each class. That factor and the overall evidence both cancel when comparing classes or normalizing the scores for the same document. For the modeled class probabilities, divide each score by their sum.</p>
+
+<h2>Worked Example: Score “deal win”</h2>
+<p>Use this toy training set: the promo documents are “deal deal win” and “deal win”; the work documents are “team meeting” and “team team meeting.” Score a separate input with the words “deal win.” Both classes have prior <code>2/4</code>. The <b>vocabulary</b> is the set of distinct retained training tokens: deal, meeting, team and win. Each class has <code>5</code> total retained word-token occurrences, counting repeats. “Distinct” means a token appears once in the vocabulary even if it occurs many times in the documents.</p>
+<p>Why not estimate the probability of “deal” in work messages as zero? No work document in this tiny dataset used it, but one missing word would wipe out the entire product. <b>Add-one smoothing</b> adds one to the count of each vocabulary word in each class. Use <code>P(word | class) = (word count in class + 1) / (total tokens in class + vocabulary size)</code>. The denominator rises to <code>5 + 4 = 9</code> because we added one to each vocabulary entry, not just to missing words. “Deal” and “win” have smoothed probabilities <code>4/9</code> and <code>3/9</code> under promo, compared with <code>1/9</code> each under work.</p>
+<ul>
+<li>Promo: <code>(2/4) × (4/9) × (3/9) ≈ 0.074074</code>.</li>
+<li>Work: <code>(2/4) × (1/9) × (1/9) ≈ 0.006173</code>.</li>
+</ul>
+<p>Promo wins. The raw scores do not sum to one, so neither raw score is a class probability. Dividing the promo score by the sum of both unrounded scores gives a modeled promo probability of about <code>0.9231</code>. This example shows the scoring rule, not how well the classifier generalizes: the input happens to share wording with a training document.</p>
+
+<h2>Check the Score in Python</h2>
+<p>How can we make the hand calculation and library result directly comparable? Use the same training documents, word counts, empirical class priors and smoothing strength. NumPy handles the numerical arrays; scikit-learn is a machine-learning library whose <code>CountVectorizer</code> counts the words and whose <code>MultinomialNB</code> fits the classifier. Compare normalized scores to <code>predict_proba</code>, in the same class order, not the raw products to those probabilities.</p>
+<pre data-role="code" data-lang="python"><code>import numpy as np
+from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.naive_bayes import MultinomialNB
+
+documents = ["deal deal win", "deal win", "team meeting", "team team meeting"]
+labels = np.array(["promo", "promo", "work", "work"])
+classes = np.array(["promo", "work"])
+alpha = 1
+vectorizer = CountVectorizer()
+X = vectorizer.fit_transform(documents)
+vocabulary = vectorizer.get_feature_names_out()
+
+doc_counts = np.array([(labels == c).sum() for c in classes])
+token_counts = np.vstack([X[labels == c].toarray().sum(axis=0) for c in classes])
+totals = token_counts.sum(axis=1, keepdims=True)
+priors = doc_counts / len(documents)
+word_probs = (token_counts + alpha) / (totals + alpha * len(vocabulary))
+
+model = MultinomialNB(alpha=alpha).fit(X, labels)
+assert np.array_equal(model.classes_, classes)
+
+def show_scores(text):
+    row = vectorizer.transform([text])
+    occurrences = row.toarray()[0]
+    scores = priors * np.prod(word_probs ** occurrences, axis=1)
+    probabilities = scores / scores.sum()
+    library_probs = model.predict_proba(row)[0]
+    print(f"Document: {text!r}; counts: {occurrences.tolist()}")
+    for c, score, prob, library_prob in zip(classes, scores, probabilities, library_probs):
+        print(f"{c}: raw={score:.6f}, normalized={prob:.4f}, sklearn={library_prob:.4f}")
+    print(f"Prediction: {model.predict(row)[0]}")
+    np.testing.assert_allclose(probabilities, library_probs)
+
+print(f"Vocabulary ({len(vocabulary)}): {vocabulary.tolist()}")
+for i, c in enumerate(classes):
+    print(f"{c}: prior={doc_counts[i]}/{len(documents)}, tokens={totals[i, 0]}")
+    for word, count, prob in zip(vocabulary, token_counts[i], word_probs[i]):
+        print(f"  {word}: ({count}+{alpha})/({totals[i, 0]}+{len(vocabulary)}) = {prob:.4f}")
+show_scores("deal win")</code></pre>
+<pre data-role="output"><code>Vocabulary (4): ['deal', 'meeting', 'team', 'win']
+promo: prior=2/4, tokens=5
+  deal: (3+1)/(5+4) = 0.4444
+  meeting: (0+1)/(5+4) = 0.1111
+  team: (0+1)/(5+4) = 0.1111
+  win: (2+1)/(5+4) = 0.3333
+work: prior=2/4, tokens=5
+  deal: (0+1)/(5+4) = 0.1111
+  meeting: (2+1)/(5+4) = 0.3333
+  team: (3+1)/(5+4) = 0.4444
+  win: (0+1)/(5+4) = 0.1111
+Document: 'deal win'; counts: [1, 0, 0, 1]
+promo: raw=0.074074, normalized=0.9231, sklearn=0.9231
+work: raw=0.006173, normalized=0.0769, sklearn=0.0769
+Prediction: promo</code></pre>
+
+<h2>In Production</h2>
+<p>Does smoothing give the model a probability for a completely new word? No. It gives positive probability to every retained token <em>in the training vocabulary</em>, even if that token is absent from one particular class. With its defaults, <code>CountVectorizer</code> lowercases text and uses a token pattern that requires at least two word characters, so one-character tokens are dropped before the vocabulary is built. The fitted vectorizer also ignores tokens outside that vocabulary. If messages start using new terminology, or the text contains meaningful one-character tokens, monitor what is discarded and configure tokenization deliberately before assuming the model sees all the evidence.</p>
+<p>Long documents also multiply many small probabilities, which can round the product down to zero on a computer. Practical implementations add logarithms of the probabilities instead: the logarithm turns multiplication into addition and preserves which positive score is larger. Another limit is statistical, not numerical: correlated words can contribute overlapping evidence. Check the reliability of the reported probabilities on held-out documents if downstream decisions use their size.</p>
+
+<h2>Exercises</h2>
+<p>What changes when a word repeats? Its probability supplies another factor; the class prior still enters once per document.</p>
+<ol>
+<li>Score “deal deal win.” Check whether the normalized promo probability rises relative to “deal win.”
+<details><summary>Answer</summary>
+<p>It rises because the extra “deal” contributes a larger probability factor to the promo score than to the work score.</p>
+<pre data-role="code" data-lang="python"><code>show_scores("deal deal win")</code></pre>
+<pre data-role="output"><code>Document: 'deal deal win'; counts: [2, 0, 0, 1]
+promo: raw=0.032922, normalized=0.9796, sklearn=0.9796
+work: raw=0.000686, normalized=0.0204, sklearn=0.0204
+Prediction: promo</code></pre>
+</details>
+</li>
+<li>Predict which class will win for “meeting,” then check the result.
+<details><summary>Answer</summary>
+<p>Work wins because the class priors are equal and “meeting” is more probable under work.</p>
+<pre data-role="code" data-lang="python"><code>show_scores("meeting")</code></pre>
+<pre data-role="output"><code>Document: 'meeting'; counts: [0, 1, 0, 0]
+promo: raw=0.055556, normalized=0.2500, sklearn=0.2500
+work: raw=0.166667, normalized=0.7500, sklearn=0.7500
+Prediction: work</code></pre>
+</details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>What does the independence assumption condition on?
+<details><summary>Answer</summary><p>The class. With the class fixed, the model treats word draws as independent.</p></details>
+</li>
+<li>Why does add-one smoothing add the vocabulary size to the token total?
+<details><summary>Answer</summary><p>Each vocabulary entry gets one extra count, so the total must include all those extra counts.</p></details>
+</li>
+<li>Why can the largest score decide the class before normalization?
+<details><summary>Answer</summary><p>For the same input document, the scores are divided by the same positive sum, so their order stays the same.</p></details>
+</li>
+</ol>
+
+<h2>Get the Code</h2>
+<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/MLSeries/NaiveBayes/notebook/NaiveBayes.ipynb">NaiveBayes.ipynb</a>.</p>
+<h2>Summary</h2>
+<p>What does a document contribute to each class score? One smoothed probability factor per vocabulary-word occurrence, multiplied by the class prior. Compare those scores to choose a class; normalize across classes for the probabilities implied by the model.</p>

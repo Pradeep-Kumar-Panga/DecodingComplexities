@@ -1,0 +1,99 @@
+<!-- {"slug":"support-vector-machines","course":"machine-learning-a-to-z","date":"2026-12-24","labels":["Machine Learning","Mathematics"],"title":"Support Vector Machines","excerpt":"Compare linear decision boundaries by their margins and identify the support vectors of a fitted linear SVM."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Explain how the sign of a linear score assigns a point to a class.</li>
+<li>Compare separating lines by the width of the band they leave free of training points.</li>
+<li>Interpret the fitted margin plot displayed in the website lesson and identify its support vectors; the notebook contains the plotting code.</li>
+</ul>
+
+<h2>A Boundary With Room on Both Sides</h2>
+<p>A linear classifier for two classes scores an input <code>x</code> with <code>f(x) = w · x + b</code>. The dot product <code>w · x</code> multiplies each feature by its corresponding weight and adds the products; <code>b</code> is an offset. If we label the classes negative and positive, the sign of the score tells us which side the point lies on. The <b>decision boundary</b> is where the score is zero: a line for two features and a flat surface for more. <b>Linearly separable</b> means a boundary can put all the training points on their correct sides.</p>
+<p>If many lines separate the same points, which one should we favor? A <b>hard-margin support vector machine</b> (SVM) seeks a separating line that maximizes the smallest perpendicular distance from a training point to the boundary. Call that distance the margin on one side; the centered band goes that far in both directions, so its full width is twice the distance. The training points that pin the fitted boundary in place are called <b>support vectors</b>. In the hard-margin example here they lie on the edges of the band.</p>
+
+<h2>Worked Example: Comparing Two Separating Lines</h2>
+<p>Take the negative points <code>(−3, −1)</code>, <code>(−2, 1)</code> and <code>(−1, 0)</code>, and the positive points <code>(1, 0)</code>, <code>(2, 1)</code> and <code>(3, −1)</code>. Both the vertical line <code>x₁ = 0</code> and the tilted line <code>x₁ + x₂ = 0</code> separate the classes. For the vertical line, the nearest points at <code>(−1, 0)</code> and <code>(1, 0)</code> are each one unit away, so the full band is two units wide.</p>
+<p>Why does the tilt change that distance even though both lines cross the midpoint of the nearest pair? Distances must be measured at right angles to the boundary. The weight vector <code>w</code> points in that direction. Moving one unit along it after normalizing it to length one changes the score by the original length <code>‖w‖</code>, where the length is the square root of the sum of squared weights. So a point with score <code>f(x)</code> is <code>|f(x)| / ‖w‖</code> units away. The tilted line has weights <code>(1, 1)</code> and length <code>√2</code>. At <code>(1, 0)</code> its score is one, so the perpendicular distance is only <code>1/√2</code>, and the closest distance over these rows is no larger. In fact the vertical line is optimal here: any separating line crosses the segment joining <code>(−1, 0)</code> to <code>(1, 0)</code>, so at least one endpoint must be at most one unit from that crossing and hence at most one unit from the line.</p>
+
+<h2>Fitting and Plotting a Linear SVM</h2>
+<p>Can a fitted linear SVM put training points inside the band? Yes. Scikit-learn, a machine learning library, fits a <b>soft-margin</b> classifier with <code>SVC(kernel="linear")</code>. The setting <code>C</code> controls the cost of points falling inside the band or on the wrong side; smaller <code>C</code> penalizes those violations less. For these separable points and <code>C = 1</code>, the fit matches the hard-margin solution. For this fitted score normalization, the margin lines are at scores −1 and +1, so their distance is <code>2 / ‖w‖</code>. Multiplying both <code>w</code> and <code>b</code> by the same positive factor leaves the zero-score decision boundary unchanged but moves those score-level lines; the ±1 levels describe this fitted normalization, not every rescaling of the same separator. NumPy, a library for numerical arrays, lets us check the distances and scores directly.</p>
+<run>
+import numpy as np
+from sklearn.svm import SVC
+
+X = np.array([[-3, -1], [-2, 1], [-1, 0], [1, 0], [2, 1], [3, -1]])
+y = np.array([-1, -1, -1, 1, 1, 1])
+print("Labeled points:", list(zip(X.tolist(), y.tolist())))
+for name, weights in [("Vertical", [1, 0]), ("Tilted", [1, 1])]:
+    signed_distances = (X @ weights) / np.linalg.norm(weights)
+    separates = np.all(y * signed_distances > 0)
+    closest = np.min(np.abs(signed_distances))
+    print(f"{name}: separates={separates}, closest={closest:.3f}, full width={2 * closest:.3f}")
+
+svm = SVC(kernel="linear", C=1, tol=1e-9).fit(X, y)
+w = svm.coef_[0]
+b = svm.intercept_[0]
+scores = svm.decision_function(X)
+print("Weights:", w.round(3).tolist(), f"| Offset: {b + 0.0:.3f}")
+print("Training scores:", scores.round(3).tolist())
+print("Support vectors:", svm.support_vectors_.tolist())
+print(f"Fitted margin width: {2 / np.linalg.norm(w):.3f}")
+</run>
+<p>Matplotlib, a Python plotting library, draws lines at those three score levels. The rings mark the support vectors returned by the fit. Both axes use the same physical scale so the gap represents distance in feature space.</p>
+<plot name="linear-margin" alt="Two classes of points separated by a solid vertical boundary at x1 equals zero. Dashed margin lines pass through the circled points at x1 equals minus one and one." caption="The solid line separates the classes. The dashed lines mark the edges of the margin, and rings identify the fitted support vectors.">
+import matplotlib.pyplot as plt
+
+x1, x2 = np.meshgrid(np.linspace(-3.5, 3.5, 101), np.linspace(-1.6, 1.6, 101))
+score_grid = w[0] * x1 + w[1] * x2 + b
+fig, ax = plt.subplots()
+ax.contour(
+    x1, x2, score_grid, levels=[-1, 0, 1],
+    colors="#334155", linestyles=["--", "-", "--"],
+)
+for label, colour, marker in [(-1, "#0a7ea8", "o"), (1, "#b45309", "s")]:
+    points = X[y == label]
+    ax.scatter(points[:, 0], points[:, 1], color=colour, marker=marker, label=f"Class {label:+d}")
+ax.scatter(
+    *svm.support_vectors_.T, s=160, facecolors="none", edgecolors="#0f172a",
+    linewidths=1.5, label="Support vectors",
+)
+ax.set(xlabel="Feature x₁", ylabel="Feature x₂", aspect="equal")
+ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.02), ncol=3)
+</plot>
+
+<h2>In Production</h2>
+<p>Should you interpret a wide band as proof of a reliable classifier? No. The width depends on feature units, and the training classes may overlap or include incorrect labels. Scale the features consistently using statistics fitted only on the training data, then compare values of <code>C</code> on held-out examples. A boundary that looks comfortable on the training plot can still misclassify new points, and with a soft margin some training points can sit inside the band while still being correctly classified.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>Refit with <code>C = 0.05</code>. Does a wider band mean every training point is outside it?
+<details><summary>Answer</summary>
+<p>No. Compare the scores with the band edges at −1 and +1: some training scores now fall between them, even though their signs still match the labels.</p>
+<run>
+softer = SVC(kernel="linear", C=0.05, tol=1e-9).fit(X, y)
+print(f"Margin width: {2 / np.linalg.norm(softer.coef_[0]):.3f}")
+print("Training scores:", softer.decision_function(X).round(3).tolist())
+print("Training predictions:", softer.predict(X).tolist())
+</run>
+</details>
+</li>
+<li>If you double the weights and offset of a separating line, what changes about its zero-score decision boundary and score ±1 lines?
+<details><summary>Answer</summary><p>The decision boundary stays put: the score doubles, but it is still zero at the same points. The ±1 lines move closer to the boundary, because the original scores of ±0.5 now read ±1. The width formula uses the weights of the score being plotted; the band describes the fitted SVM margin only on its fitted score scale.</p></details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>What happens to the score when a point lies exactly on the decision boundary?
+<details><summary>Answer</summary><p>It is zero.</p></details>
+</li>
+<li>Why can't you compare possible separators by accuracy alone on these training rows?
+<details><summary>Answer</summary><p>Both separators get every label right, yet leave different distances to the closest point.</p></details>
+</li>
+<li>Can a point be inside a soft-margin band but still get the correct label?
+<details><summary>Answer</summary><p>Yes. It can be on the correct side of zero but between the decision boundary and its class's margin line.</p></details>
+</li>
+</ol>
+
+<h2>Summary</h2>
+<p>Why leave space around a decision boundary? The hard-margin SVM uses the closest points to choose the widest empty band among separating boundaries. A soft-margin SVM trades band width against violations. The sign of the linear score decides the predicted class in either case.</p>

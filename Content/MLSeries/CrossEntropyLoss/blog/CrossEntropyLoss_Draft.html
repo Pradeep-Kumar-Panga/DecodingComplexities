@@ -1,0 +1,102 @@
+<!-- {"slug":"cross-entropy-loss","course":"machine-learning-a-to-z","date":"2026-12-24","labels":["Machine Learning","Mathematics"],"title":"Cross-Entropy Loss","excerpt":"Calculate binary cross-entropy and explain why it penalizes a confident wrong prediction more than a hesitant one."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Write binary cross-entropy in terms of the probability assigned to the true class.</li>
+<li>Compare predictions that give the same wrong label but different probabilities.</li>
+<li>Explain why computing the loss directly from raw scores is useful near probability endpoints.</li>
+</ul>
+
+<h2>Measure the Probability of the True Label</h2>
+<p>A <b>loss</b> is a number that measures how poorly a prediction matches its target; smaller is better. For <b>binary classification</b>, let <code>y</code> be the observed label, either <code>0</code> or <code>1</code>. Let <code>p</code> be the model's predicted probability of class <code>1</code>, so <code>1 − p</code> is the probability it assigns to class <code>0</code>. Here we use <b>binary cross-entropy</b> for these two classes and observed labels, not its extensions to other targets.</p>
+<p>What if two models make the same wrong class decision? A count of wrong decisions treats the errors alike. Binary cross-entropy looks instead at how much probability each model assigned to the class that actually happened. Let <code>q</code> be that probability: use <code>p</code> if <code>y = 1</code> and <code>1 − p</code> if <code>y = 0</code>. The loss for one example is <code>−ln(q)</code>. The natural logarithm <code>ln</code> increases with its input and equals zero at one. The negative sign makes the loss larger as <code>q</code> gets smaller.</p>
+<p>For probabilities strictly between zero and one, the same rule is <code>−[y × ln(p) + (1 − y) × ln(1 − p)]</code>. The two label weights select the log term for the observed class; the term for the other class gets weight zero. When scoring multiple examples, the mean loss adds the per-example losses and divides by the number of examples. A training algorithm can adjust the model to lower that mean without turning each probability into a hard class prediction first.</p>
+
+<h2>Worked Example: Two Wrong Predictions</h2>
+<p>Consider two messages that both really are spam, where spam is class <code>1</code>. The model reports <code>p = 0.40</code> for one and <code>p = 0.01</code> for the other. With a threshold of <code>0.50</code>, it predicts not spam in both cases.</p>
+<p>Are those two mistakes equally large? Not under cross-entropy. The hesitant prediction gives the true class a probability of <code>0.40</code>, so its loss is <code>−ln(0.40) ≈ 0.9163</code>. The confident wrong prediction gives the truth only <code>0.01</code>, so its loss is <code>−ln(0.01) ≈ 4.6052</code>. The mean loss for the pair is <code>2.7607</code>, calculated from the unrounded losses. The threshold tells us that both decisions were wrong; it plays no part in the loss.</p>
+
+<h2>Check the Loss in Python</h2>
+<p>Why select the probability of the true class in code instead of writing both logarithms? The selection makes it explicit which term matters. NumPy, a library for numerical arrays, selects that probability for each label and applies the natural log. The example probabilities are inside the open interval from zero to one. For these inputs the mean matches <code>log_loss</code> from the scikit-learn machine-learning library.</p>
+<pre data-role="code" data-lang="python"><code>import numpy as np
+from sklearn.metrics import log_loss
+
+def probability_loss(y, p):
+    y, p = np.asarray(y), np.asarray(p)
+    true_probability = np.where(y == 1, p, 1 - p)
+    return -np.log(true_probability)
+
+y = np.array([1, 1])
+p = np.array([0.40, 0.01])
+predicted = (p &gt;= 0.50).astype(int)
+losses = probability_loss(y, p)
+for label, prob, decision, loss in zip(y, p, predicted, losses):
+    print(f"Label={label}, P(class 1)={prob:.2f}, decision={decision}, loss={loss:.4f}")
+
+mean_loss = losses.mean()
+library_loss = log_loss(y, p, labels=[0, 1])
+print(f"Mean BCE: {mean_loss:.4f}; sklearn: {library_loss:.4f}")
+np.testing.assert_allclose(mean_loss, library_loss)</code></pre>
+<pre data-role="output"><code>Label=1, P(class 1)=0.40, decision=0, loss=0.9163
+Label=1, P(class 1)=0.01, decision=0, loss=4.6052
+Mean BCE: 2.7607; sklearn: 2.7607</code></pre>
+
+<h2>In Production</h2>
+<p>What if a probability has been rounded to zero or one? For the true-class probability <code>q</code>, the mathematical loss is zero at <code>q = 1</code> and grows without bound as <code>q</code> approaches zero. A floating-point zero may come from rounding rather than exactly zero model probability. Logistic regression maps a raw score <code>z</code> (also called a <b>logit</b>) to the class-1 probability with the sigmoid <code>p = 1 / (1 + exp(−z))</code>; class 0 receives probability <code>1 − p</code>. A positive score favors class 1, a negative score favors class 0, and zero maps to <code>p = 0.5</code>. If the model supplies this score, use a built-in loss designed for logits instead of first rounding its probability.</p>
+<p>How does the score formula follow from the probability loss? For label <code>y = 0</code>, the true-class probability is <code>1 − p = 1 / (1 + exp(z))</code>, so <code>−ln(1 − p) = ln(1 + exp(z))</code>. For label <code>y = 1</code>, it is <code>p = 1 / (1 + exp(−z))</code>, so <code>−ln(p) = ln(1 + exp(−z))</code>. Thus for either binary label the loss is <code>ln(1 + exp(s))</code>, where <code>s = z</code> for label 0 and <code>s = −z</code> for label 1. NumPy's <code>logaddexp(0, s)</code> computes this expression without explicitly forming a potentially huge exponential. The example compares both forms for moderate scores, then shows that a score of <code>1000</code> can round the sigmoid to <code>1.0</code> while the loss for the wrong label remains finite.</p>
+<p>To check the two formulas on the same predictions, recover the original score for each example probability. Rearranging the sigmoid gives <code>p / (1 − p) = exp(z)</code>, so the score is <code>ln(p) − ln(1 − p)</code>.</p>
+<pre data-role="code" data-lang="python"><code>def score_loss(y, z):
+    y, z = np.asarray(y), np.asarray(z)
+    wrong_class_score = np.where(y == 1, -z, z)
+    return np.logaddexp(0.0, wrong_class_score)
+
+z = np.log(p) - np.log1p(-p)
+np.testing.assert_allclose(score_loss(y, z), losses)
+
+extreme_score = 1000.0
+rounded_p = 1 / (1 + np.exp(-extreme_score))
+extreme_loss = score_loss(0, extreme_score)
+print(f"Score={extreme_score:g}, P(class 1)={rounded_p:.1f}, true class=0")
+print(f"Loss from score: {extreme_loss:.1f}")</code></pre>
+<pre data-role="output"><code>Score=1000, P(class 1)=1.0, true class=0
+Loss from score: 1000.0</code></pre>
+<p>If only probabilities are available, validate that they are finite and lie in the expected range. A library may use clipping, which moves endpoints a small distance inward to report finite values. That is a reporting convention that caps the penalty; it does not recover the score or the lost probability precision. Use the same convention when comparing models.</p>
+
+<h2>Exercises</h2>
+<p>Which quantity should you look for first? Find the probability of the observed label before taking the logarithm.</p>
+<ol>
+<li>Keep the two probabilities from the worked example, but change both true labels to <code>0</code>. Which prediction now has lower loss?
+<details><summary>Answer</summary>
+<p>The smaller class <code>1</code> probability gives more probability to the true class <code>0</code>, so it has lower loss.</p>
+<pre data-role="code" data-lang="python"><code>for prob, loss in zip(p, probability_loss([0, 0], p)):
+    print(f"P(class 1)={prob:.2f}, P(true class)={1 - prob:.2f}, loss={loss:.4f}")</code></pre>
+<pre data-role="output"><code>P(class 1)=0.40, P(true class)=0.60, loss=0.5108
+P(class 1)=0.01, P(true class)=0.99, loss=0.0101</code></pre>
+</details>
+</li>
+<li>Keep the extreme positive raw score, but change its true label to <code>1</code>. Compare its loss to the wrong-label loss above.
+<details><summary>Answer</summary>
+<p>The loss drops because the large positive score favors class <code>1</code>, now the correct label. The exact loss is positive for any finite score, but here it is too small for floating-point arithmetic to represent, so the code returns zero.</p>
+<pre data-role="code" data-lang="python"><code>print(f"True class 1: loss from score = {score_loss(1, extreme_score):.3e}")</code></pre>
+<pre data-role="output"><code>True class 1: loss from score = 0.000e+00</code></pre>
+</details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>Which probability enters the loss when the true class is <code>0</code>?
+<details><summary>Answer</summary><p>Use <code>1 − p</code>, the probability assigned to class <code>0</code>.</p></details>
+</li>
+<li>Does changing the label threshold change the loss of the same probability prediction?
+<details><summary>Answer</summary><p>No. Binary cross-entropy uses the predicted probability and true label, not the chosen class.</p></details>
+</li>
+<li>What does a stable loss from raw scores avoid?
+<details><summary>Answer</summary><p>It avoids first rounding the sigmoid to an endpoint where taking the logarithm of the true-class probability can fail.</p></details>
+</li>
+</ol>
+
+<h2>Get the Code</h2>
+<p>Every example in this lesson, with its output, is in a notebook on GitHub: <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/MLSeries/CrossEntropyLoss/notebook/CrossEntropyLoss.ipynb">CrossEntropyLoss.ipynb</a>.</p>
+<h2>Summary</h2>
+<p>What makes a wrong prediction expensive under binary cross-entropy? Assigning very little probability to the truth. Take the negative log of the probability assigned to the observed label, average over examples, and use a stable raw-score loss when the model provides logits.</p>

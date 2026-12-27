@@ -1,0 +1,80 @@
+<!-- {"slug":"class-imbalance","course":"machine-learning-a-to-z","date":"2026-12-24","labels":["Machine Learning"],"title":"Class Imbalance","excerpt":"Compare a majority baseline with an alert system and see what accuracy can hide when positives are rare."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Identify class imbalance from actual label counts.</li>
+<li>Calculate the accuracy and recall of a majority-class baseline.</li>
+<li>Explain why a system with lower accuracy can catch more of the event that matters.</li>
+</ul>
+
+<h2>When One Class Dominates</h2>
+<p>In a classification task, each case belongs to a category called a <b>class</b>. Suppose an inspection uses a follow-up test to determine whether a machine part has a crack. A cracked part is positive; a part without a crack is negative. <b>Class imbalance</b> means the classes occur at unequal frequencies. The <b>majority class</b> is the more common class in this binary task; the <b>minority class</b> is the less common one. The share of parts that are actually cracked is the <b>positive prevalence</b>.</p>
+<p>Why can <b>accuracy</b>, the fraction of all decisions that are correct, be misleading here? Each part contributes equally to accuracy. If almost all parts are intact, getting intact parts right can dominate the total even when the system misses the cracks it was built to detect. A <b>majority-class baseline</b> makes this effect visible. It predicts a fixed label selected from training data or specified in advance, without using part measurements. Do not select its label by looking at the evaluation batch; that would use the answers being evaluated to choose the rule.</p>
+<p>Accuracy still answers a real question about the whole batch. The problem comes from treating it as an answer about the minority class. To see how often actual cracks are found, use <b>recall</b>: detected cracks divided by all actual cracks.</p>
+
+<h2>Worked Example: A Crack Detection Batch</h2>
+<p>Consider a hypothetical evaluation batch with 1,000 parts, of which 20 are cracked and 980 are intact. That makes crack prevalence <code>20 / 1,000 = 2.0%</code>. For this example, take “intact” as the label already selected from separate training data or a prior specification; the evaluation batch does not determine the baseline label. It correctly labels 980 of 1,000 parts for <code>98.0%</code> accuracy, but it catches <code>0 / 20</code> cracks for <code>0.0%</code> recall.</p>
+<p>Can a system be less accurate yet more useful? It depends on the work the system is meant to do. Suppose an alert system catches 14 cracks and misses six. It also sends 30 intact parts for review, leaving 950 intact parts correctly unflagged. That is <code>(950 + 14) / 1,000 = 96.4%</code> accuracy and <code>14 / 20 = 70.0%</code> recall. It trades more false alarms for fewer misses. Whether that is worthwhile depends on how costly each mistake is and how many parts the team can review.</p>
+
+<h2>Comparing the Counts in Python</h2>
+<p>What should the team inspect besides recall? Count the alerts and calculate <b>precision</b>, the share of alerts that correspond to an actual crack. Here there are 44 alerts and only 14 are actual cracks. The baseline has no alerts to check, so its precision is undefined rather than perfect. The code uses the four outcome counts directly; no model training or external data is needed.</p>
+<run>
+def report(name, tn, fp, fn, tp):
+    total = tn + fp + fn + tp
+    cracked = tp + fn
+    alerts = tp + fp
+    precision = f"{tp}/{alerts} = {tp / alerts:.1%}" if alerts else "undefined (no alerts)"
+    print(name)
+    print(f"  Correct intact={tn}, false alarms={fp}, missed cracks={fn}, caught cracks={tp}")
+    print(f"  Prevalence: {cracked}/{total} = {cracked / total:.1%}")
+    print(f"  Accuracy: {tn + tp}/{total} = {(tn + tp) / total:.1%}")
+    recall = f"{tp}/{cracked} = {tp / cracked:.1%}" if cracked else "undefined (no actual positives)"
+    print(f"  Recall: {recall}")
+    print(f"  Precision: {precision}")
+
+report("Majority baseline", tn=980, fp=0, fn=20, tp=0)
+report("Alert system", tn=950, fp=30, fn=6, tp=14)
+</run>
+<p>Both rules were evaluated on the same mix of cracked and intact parts. The alert system did worse on total correct decisions because it added more false alarms than it removed misses. The recall comparison gives the information that the accuracy comparison leaves out.</p>
+
+<h2>In Production</h2>
+<p>What if cracks become rarer because the supplier changes? The accuracy of the majority baseline can rise without any improvement in detection. Keep the positive count and prevalence beside the metrics, and use evaluation data that reflect the parts the system is expected to see. In a small window with very few confirmed cracks, a single extra miss may change recall substantially. If a window contains no actual positives, its recall denominator is zero, so recall is undefined, not zero. A recall of zero means that positives were present but none were detected. Make sure some unflagged parts are checked, too: reviewing only alerts cannot tell you how many cracks were missed among the parts that passed.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>In a new batch of 1,000 parts, 50 are cracked. What happens to the same predict-intact rule?
+<details><summary>Answer</summary>
+<run>
+report("Majority baseline on new batch", tn=950, fp=0, fn=50, tp=0)
+</run>
+<p>Accuracy falls because more parts belong to the minority class. Recall does not improve, because the rule still flags nothing.</p>
+</details>
+</li>
+<li>Why is it useful to report how many alerts were issued as well as what fraction of cracks were found?
+<details><summary>Answer</summary><p>The alert count estimates the amount of review work, while recall says how much actual damage was found. A team could catch every crack by inspecting every part, but that would not show that the alert system usefully limits the workload.</p></details>
+</li>
+<li>What does the report show for an evaluation window with no confirmed cracks?
+<details><summary>Answer</summary>
+<run>
+report("No-positive evaluation window", tn=10, fp=0, fn=0, tp=0)
+</run>
+<p>Recall is undefined because there are no actual positives in its denominator. This differs from the majority baseline above, where positives exist and recall is zero because none were caught.</p>
+</details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>Which counts tell you whether the data are imbalanced: the model's predicted labels or the actual labels?
+<details><summary>Answer</summary><p>The actual label counts. The predicted counts show what the model decided, not how common the event really was.</p></details>
+</li>
+<li>Why does the majority baseline's accuracy equal the majority share in this example?
+<details><summary>Answer</summary><p>It predicts “intact” for every part. Its correct decisions are exactly the parts that are intact.</p></details>
+</li>
+<li>What does a recall of zero say when actual positives exist?
+<details><summary>Answer</summary><p>No actual positive was detected. It says nothing about how many intact parts were rightly passed or sent for review.</p></details>
+</li>
+</ol>
+
+<h2>Summary</h2>
+<p>With an imbalanced dataset, the common class can dominate accuracy. Compare against a majority-class baseline and report the class counts, recall, and alert workload. That shows whether a system detects the rare event and what it costs in extra reviews, rather than just how often the system is right overall.</p>

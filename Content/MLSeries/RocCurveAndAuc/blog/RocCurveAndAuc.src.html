@@ -1,0 +1,122 @@
+<!-- {"slug":"roc-curve-and-auc","course":"machine-learning-a-to-z","date":"2026-12-24","labels":["Machine Learning","Mathematics"],"title":"ROC Curve and AUC","excerpt":"Build an ROC curve by sweeping score thresholds and use AUC to measure how well scores rank positives above negatives."} -->
+<h2>Learning Goals</h2>
+<p>After this lesson you can:</p>
+<ul>
+<li>Calculate the two rates that give an ROC point at a score threshold.</li>
+<li>Sweep distinct thresholds and compute the area under the resulting curve.</li>
+<li>Interpret AUC as a ranking measure that gives half credit to ties.</li>
+</ul>
+
+<h2>Two Rates at Each Threshold</h2>
+<p>A classifier scores parcels for damage. Higher scores indicate stronger evidence of damage. The inspection label is positive (<code>1</code>) for damaged and negative (<code>0</code>) for undamaged. A <b>threshold</b> turns a score into a decision: flag a parcel if its score is at or above the cutoff. A flag on a damaged parcel is a true positive (TP); a flag on an undamaged parcel is a false positive (FP).</p>
+<p>What should we divide false positives by? For a <b>false positive rate</b> (FPR), divide by all actual negatives. This gives the fraction of undamaged parcels that were flagged, not the fraction of flags that were wrong. The <b>true positive rate</b> (TPR), also called recall, divides the hits by all actual positives and gives the fraction of damaged parcels that were flagged.</p>
+<p>An <b>ROC curve</b> (receiver operating characteristic curve) plots FPR on the horizontal axis and TPR on the vertical axis. Each marker shows the rates at a cutoff. Starting above the highest score gives no flags; lowering the cutoff to the smallest score flags everything. Points up and to the left catch more positives while flagging fewer negatives.</p>
+
+<h2>Worked Example: From Scores to Area</h2>
+<p>There are four damaged and five undamaged parcels. At a cutoff of <code>0.75</code>, two damaged and one undamaged parcel are flagged. The point is <code>(1/5, 2/4) = (0.20, 0.50)</code>. At <code>0.60</code>, another damaged parcel and another undamaged parcel join the flagged group, giving <code>(2/5, 3/4) = (0.40, 0.75)</code>.</p>
+<p>Why not add one point for each parcel? Two parcels scored exactly <code>0.60</code>, so they enter together. No cutoff can use these scores to admit one without admitting the other. Sweep one cutoff per distinct score: each marker is an attainable decision produced by that threshold. Connect the markers to compute <b>AUC</b>, the area under the ROC curve. Between the two points above, the area is a trapezoid: multiply the horizontal width by the average of the two heights, giving <code>(0.40 − 0.20) * (0.50 + 0.75) / 2 = 0.125</code>. A vertical segment contributes no area because it has no width.</p>
+
+<h2>Sweeping the Scores in Python</h2>
+<p>Which inputs go into the library's AUC function? Use the original scores, not the hard decisions from a single threshold, since hard decisions discard the ranking within each group. The code reconstructs the points, sums the trapezoids, and checks the result with scikit-learn, a Python machine-learning library.</p>
+<run>
+from math import isclose
+from sklearn.metrics import roc_auc_score
+
+actual = [1, 0, 1, 1, 0, 0, 1, 0, 0]
+scores = [0.95, 0.85, 0.75, 0.60, 0.60, 0.45, 0.35, 0.30, 0.10]
+positives = sum(actual)
+negatives = len(actual) - positives
+thresholds = [float("inf"), *sorted(set(scores), reverse=True)]
+points = []
+
+print("Cutoff | TP | FP |  FPR |  TPR")
+for threshold in thresholds:
+    tp = sum(y == 1 and s >= threshold for y, s in zip(actual, scores))
+    fp = sum(y == 0 and s >= threshold for y, s in zip(actual, scores))
+    fpr, tpr = fp / negatives, tp / positives
+    points.append((fpr, tpr))
+    print(f"{threshold:>6.2f} | {tp:>2} | {fp:>2} | {fpr:.2f} | {tpr:.2f}")
+
+areas = [
+    (x_right - x_left) * (y_left + y_right) / 2
+    for (x_left, y_left), (x_right, y_right) in zip(points, points[1:])
+]
+auc = sum(areas)
+library_auc = roc_auc_score(actual, scores)
+print("Segment areas:", [round(area, 3) for area in areas])
+print(f"Trapezoid sum: {auc:.3f}")
+print(f"scikit-learn ROC AUC from scores: {library_auc:.3f}")
+print("Matches scikit-learn:", isclose(auc, library_auc))
+</run>
+<plot name="sweep" alt="ROC curve for the parcel scores. It moves from the lower left to the upper right in horizontal, vertical, and diagonal segments, above the diagonal reference." caption="Markers are attainable threshold decisions. The slanted segment joins the decisions before and after the tied 0.60 scores so its area can be counted; intermediate points on it are not necessarily achievable with any threshold.">
+import matplotlib.pyplot as plt
+
+x, y = zip(*points)
+fig, ax = plt.subplots()
+ax.plot(x, y, marker="o", label=f"Parcel scores (AUC {auc:.3f})")
+ax.plot([0, 1], [0, 1], color="#64748b", linestyle="--", label="Diagonal reference")
+ax.set(xlabel="False positive rate", ylabel="True positive rate", xlim=(-0.02, 1.02), ylim=(-0.02, 1.02))
+ax.legend(loc="lower right")
+</plot>
+<p>Can every point along a connecting segment be selected as a real decision? No. If a segment spans tied scores, its interior represents linear interpolation for area calculation, not a threshold that can split those tied cases. Choose an operating threshold from the markers, then inspect the corresponding counts and rates.</p>
+
+<h2>AUC Measures Ranking</h2>
+<p>Does an AUC of <code>0.725</code> mean the classifier correctly labels that fraction of parcels? No. Compare each damaged parcel's score against each undamaged parcel's score. Give full credit if the damaged one scores higher, half credit for a tie, and no credit if it scores lower. The average credit across those pairs equals the trapezoid area. Here there are fourteen wins and one tie in twenty pairs, so the credit is <code>14.5 / 20 = 0.725</code>.</p>
+<run>
+positive_scores = [s for y, s in zip(actual, scores) if y == 1]
+negative_scores = [s for y, s in zip(actual, scores) if y == 0]
+wins = sum(p > n for p in positive_scores for n in negative_scores)
+ties = sum(p == n for p in positive_scores for n in negative_scores)
+pairs = len(positive_scores) * len(negative_scores)
+credit = wins + ties / 2
+print(f"Wins={wins}, ties={ties}, pairs={pairs}")
+print(f"Pair credit: {credit:.1f}/{pairs} = {credit / pairs:.3f}")
+</run>
+
+<h2>In Production</h2>
+<p>Can a single AUC value pick the deployable threshold? No. It summarizes the full range of cutoffs, including false alarm rates the inspection team might not be able to support. If review capacity is limited, inspect the part of the curve with a tolerable false positive rate and translate rates into counts for the expected parcel volume. Choose a cutoff on validation data set aside for that decision, then check the selected policy on separate test data. AUC also needs both classes to be present; a batch containing only negatives offers no positive-negative pairs.</p>
+
+<h2>Exercises</h2>
+<ol>
+<li>What changes in the ROC point when the cutoff drops from <code>0.45</code> to <code>0.35</code>?
+<details><summary>Answer</summary>
+<run>
+for cutoff in [0.45, 0.35]:
+    x, y = points[thresholds.index(cutoff)]
+    print(f"{cutoff:.2f}: FPR={x:.2f}, TPR={y:.2f}")
+</run>
+<p>Only the true positive rate rises because only a damaged parcel is added.</p>
+</details>
+</li>
+<li>Positive scores are <code>[0.8, 0.5]</code> and negative scores are <code>[0.7, 0.5]</code>. Calculate pairwise AUC, giving half credit for a tie.
+<details><summary>Answer</summary>
+<run>
+exercise_positive_scores = [0.8, 0.5]
+exercise_negative_scores = [0.7, 0.5]
+wins = sum(p > n for p in exercise_positive_scores for n in exercise_negative_scores)
+ties = sum(p == n for p in exercise_positive_scores for n in exercise_negative_scores)
+losses = sum(p < n for p in exercise_positive_scores for n in exercise_negative_scores)
+pairs = len(exercise_positive_scores) * len(exercise_negative_scores)
+print(f"Wins={wins}, ties={ties}, losses={losses}, pairs={pairs}")
+print(f"AUC=({wins} + {ties}/2)/{pairs} = {(wins + ties / 2) / pairs:.3f}")
+</run>
+<p>There are two wins, one tie worth half a win, and one loss: <code>(2 + 0.5) / 4 = 0.625</code>.</p>
+</details>
+</li>
+</ol>
+
+<h2>Check Yourself</h2>
+<ol>
+<li>What determines the denominator of the false positive rate?
+<details><summary>Answer</summary><p>The number of actual negatives, whether flagged or not.</p></details>
+</li>
+<li>Can a score cutoff separate a tied positive and negative?
+<details><summary>Answer</summary><p>No. Both satisfy the cutoff or neither does, and their pair earns half credit for AUC.</p></details>
+</li>
+<li>What does AUC summarize that a single ROC point does not?
+<details><summary>Answer</summary><p>It summarizes the ranking across cutoffs; one ROC point describes the two error-related rates at one cutoff.</p></details>
+</li>
+</ol>
+
+<h2>Summary</h2>
+<p>An ROC curve compares the fraction of actual negatives flagged with the fraction of actual positives caught as the threshold changes. Its area measures ranking, with half credit for cross-class ties. Use original scores for AUC, and use operating costs and capacity to choose a threshold.</p>
