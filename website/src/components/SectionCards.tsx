@@ -4,7 +4,7 @@ import { formatDate, getPostsBySection } from "@/lib/posts";
 
 export function SectionCards() {
   return (
-    <div className="grid gap-5 md:grid-cols-3">
+    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
       {SECTIONS.map((s) => {
         const posts = getPostsBySection(s);
         return (

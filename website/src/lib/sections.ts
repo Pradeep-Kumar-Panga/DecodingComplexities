@@ -2,6 +2,12 @@ export type Section = { slug: string; name: string; short: string; description: 
 
 export const SECTIONS: Section[] = [
   {
+    slug: "daily",
+    name: "Daily Briefs",
+    short: "Daily",
+    description: "Daily breakdowns of AI/ML research papers, LLM & agent engineering, and major breakthroughs in technology.",
+  },
+  {
     slug: "ml-and-math",
     name: "Machine Learning & Math",
     short: "ML & Math",
@@ -21,6 +27,8 @@ export const SECTIONS: Section[] = [
   },
 ];
 
+const DAILY_LABEL = "Daily Brief";
+
 const ML_LABELS = new Set([
   "Machine Learning",
   "Mathematics",
@@ -33,9 +41,17 @@ const ML_LABELS = new Set([
   "Cryptography",
 ]);
 
+export const isDailyPost = (post: { labels: string[] }) => post.labels.includes(DAILY_LABEL);
+
 export const getSection = (slug: string) => SECTIONS.find((s) => s.slug === slug);
 
 export const sectionOf = (post: { labels: string[] }): Section => {
-  const slug = post.labels.some((l) => ML_LABELS.has(l)) ? "ml-and-math" : post.labels.includes("Python") ? "python" : "ibm-i";
+  const slug = isDailyPost(post)
+    ? "daily"
+    : post.labels.some((l) => ML_LABELS.has(l))
+      ? "ml-and-math"
+      : post.labels.includes("Python")
+        ? "python"
+        : "ibm-i";
   return getSection(slug)!;
 };
