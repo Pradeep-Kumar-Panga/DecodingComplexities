@@ -35,10 +35,11 @@ Each daily post lives directly in `website/content/posts/YYYY-MM-<slug>.json` an
 ```
 
 Notes:
-- **Do not run** `website/scripts/migrate-blogger.mjs` for daily posts — it overwrites `website/content/posts/` from the local Blogger export.
+- `website/scripts/migrate-blogger.mjs` now skips deleting any `.json` file in `website/content/posts/` whose `id` starts with `"dc-daily-"`, so running `/publish-lesson` will not delete daily briefs.
+- Do not hand-maintain highlighted HTML, `headings`, and `readingMinutes` long-term: before scaling past Day 1, adopt a `.src.html` source pipeline (similar to `website/scripts/build-lessons.mjs`) that compiles daily briefs into `website/content/posts/*.json`.
 - `readingMinutes` follows the repo formula: `Math.max(1, Math.round(words / 220))`.
 - Use `shiki` with the `github-dark` theme for Python code blocks so syntax colors match existing posts identically.
-- `path` is automatically routed by `website/src/app/[year]/[month]/[slug]/page.tsx` (or equivalent dynamic route) and included in `sitemap.xml` / RSS.
+- `path` is automatically routed by `website/src/app/[year]/[month]/[slug]/page.tsx` and included in `sitemap.xml` / `/feed.xml`.
 
 ### HTML conventions (matching `website/src/app/globals.css`)
 - Wrap body in `<article>` with `<div>` blocks under each `<h2 id="...">`.
@@ -83,32 +84,31 @@ Notes:
 | File | Change | Why |
 |---|---|---|
 | `website/src/lib/sections.ts` | Add a `"daily"` section (`slug: "daily"`, `name: "Daily Briefs"`, `short: "Daily"`, description covering AI/ML, LLM/Agents, papers & emerging tech). Add `isDailyPost(post)` checking `post.labels.includes("Daily Brief")`. Route daily posts to `daily` *first* (before `ml-and-math` / `python` / `ibm-i`) so non-ML tech never falls into IBM i. | Keeps daily content cleanly separated without migrating 200+ existing JSON files. |
-| `website/src/lib/feed.ts` | Add `getLatestDailyPosts()` and `getLatestEvergreenPosts()` alongside `getLatestPosts()`. Decide whether `/feed.xml` includes both or stays evergreen-only (plus add `/daily/feed.xml`). | Lets the homepage and RSS treat daily briefs and evergreen guides independently. |
+| `website/src/lib/feed.ts` | Added `getLatestDailyPosts()` and `getLatestEvergreenPosts()` alongside `getLatestPosts()`. `/feed.xml` stays backed by `getLatestPosts()` so it includes daily briefs. | Lets the homepage separate daily briefs and evergreen guides while keeping RSS unified. |
 | `website/src/app/page.tsx` | Restructure top-to-bottom (details below): Hero with `Daily briefs` CTA → `Today's Daily Brief` (3/5) + `Recent daily briefs` rail (2/5, next 5 days) → `Latest guides & tutorials` (3–6 cards from `getLatestEvergreenPosts()`) → `New here? Start here` → `Most read` → `Browse by subject` → `Browse by topic`. | Returning daily readers see today's brief above the fold; evergreen tutorials & courses remain visible and never get buried. |
-| `website/src/app/daily/page.tsx` *(new)* | Dedicated `/daily` archive page displaying daily briefs newest-first, grouped by month, with simple label/type filter (Paper, Big Tech, Agents, Emerging Tech). | Gives the daily blog a permanent home URL (`pradeeppanga.com/daily`) to share and bookmark. |
-| `website/src/components/SiteHeader.tsx` | Add `Daily` in the top nav (auto-included if it lives in `SECTIONS`, or placed right before `ML & Math`). | One-click access from every page. |
-| `website/src/components/PostCover.tsx` | Add `daily` gradient style in `COVER_STYLE` (distinct from ML/Python/IBM i) and optionally render a short `"Daily Brief · Dec 27"` pill so daily cards look instantly recognizable without requiring custom cover images every day. | Zero daily asset bottleneck while keeping visual polish high. |
-| `website/src/components/SectionCards.tsx` | Adjust grid from `md:grid-cols-3` to `sm:grid-cols-2 lg:grid-cols-4` (or keep 3 evergreen cards + a sleek banner card for Daily Briefs). | Avoids an orphan 4th card on desktop. |
-| `website/src/components/PostView.tsx` | For `isDailyPost(post)`: show a `"Daily Brief"` pill above the title, use `← Previous brief / Next brief →` ordered by `getLatestDailyPosts()` instead of `primaryTopic()`, and include a compact breadcrumb (`Home / Daily`). | Proper sequential browsing across daily posts and cleaner context for readers landing from search/social. |
-| `website/src/app/blog/page.tsx` | No breaking change needed — `/blog` keeps showing all posts with `"Daily Brief"` available as a topic filter in `ArchiveList`. | Full searchable archive stays intact. |
-| `website/src/app/sitemap.ts` | Add `/daily` (individual posts are already auto-discovered from `getAllPosts()`). | Ensures search indexing of the new hub. |
+| `website/src/app/daily/page.tsx` *(built)* | Dedicated `/daily` archive page displaying daily briefs newest-first with topic chips and searchable `ArchiveList`. Grouping by month and source-type filters (Paper, Big Tech, Agents, Emerging Tech) are **deferred**. | Gives the daily blog a permanent home URL (`pradeeppanga.com/daily`) to share and bookmark. |
+| `website/src/components/SiteHeader.tsx` | Automatically picks up `Daily` from `SECTIONS`. | One-click access from every page. |
+| `website/src/components/PostCover.tsx` | Added `daily` gradient style in `COVER_STYLE` for fallback cards when `coverImage` is null. | Clean visual identity even without custom art. |
+| `website/src/components/SectionCards.tsx` | Updated grid to `sm:grid-cols-2 lg:grid-cols-4` with singular/plural post wording and non-wrapping counts. | Balanced 4-column desktop layout. |
+| `website/src/components/PostView.tsx` | For `isDailyPost(post)`: shows a `"Daily Brief · Research & Engineering"` badge above the title, uses sequential `← Earlier / Later →` navigation ordered by `getLatestDailyPosts()`, and shows breadcrumb `Home / Daily`. | Proper sequential browsing across daily posts. |
+| `website/src/app/blog/page.tsx` | No change needed — `/blog` keeps showing all posts with `"Daily Brief"` available as a topic filter in `ArchiveList`. | Full searchable archive stays intact. |
+| `website/src/app/sitemap.ts` | Automatically picks up `/daily` from `SECTIONS` and daily posts from `getAllPosts()`. | Ensures search indexing of the new hub. |
 
 ### Proposed Homepage Wireframe
 
 ```text
 ┌──────────────────────────────────────────────────────────┐
 │ Hero: Tagline + short description                        │
-│ [ Today's Daily Brief ] [ AI & ML ] [ Python ] [ IBM i ] │
+│ [ Daily briefs ] [ AI & ML ] [ Python ] [ IBM i ]        │
 ├──────────────────────────────┬───────────────────────────┤
-│ TODAY'S DAILY BRIEF (3/5)    │ RECENT DAILY BRIEFS (2/5) │
-│  • Gradient cover + badge    │  • Day -1 brief           │
-│  • Date · X min read · tags  │  • Day -2 brief           │
-│  • Title + excerpt           │  • Day -3 brief           │
-│  • Read brief →              │  • Day -4 brief           │
-│                              │  • Day -5 brief           │
-│                              │  All daily briefs →       │
+│ LATEST DAILY BRIEF (3/5)     │ RECENT DAILY BRIEFS (2/5) │
+│  • 16:9 cover illustration   │  • Previous daily briefs  │
+│  • Date · X min read         │    (backfilled with       │
+│  • Title + excerpt           │     recent posts while    │
+│  • Read the brief →          │     daily volume grows)   │
+│                              │  All briefs →             │
 ├──────────────────────────────┴───────────────────────────┤
-│ Latest guides & tutorials (evergreen, 3-6 PostCards)     │
+│ Latest guides & tutorials (evergreen, 6 PostCards)       │
 │   (never buried by daily posts)   Browse all posts →     │
 ├──────────────────────────────────────────────────────────┤
 │ New here? Start here (courses & learning paths)          │
@@ -125,14 +125,21 @@ Notes:
 Every daily post gets `"Daily Brief"` **plus** 1–2 subject tags (e.g. `["Daily Brief", "LLM", "Artificial Intelligence"]` or `["Daily Brief", "Cryptography"]`):
 - Because `sectionOf()` checks `Daily Brief` first, it always routes to `/daily` (even for non-ML topics like Quantum or Chips).
 - Because it *also* carries `"LLM"` / `"RAG"` / `"Cryptography"`, it still shows up in topic pages (`/topics/llm`), `Keep reading` related matches, and the Cryptography hub (`hubs.ts`).
-- Wait: check `website/src/lib/sections.ts` and `getPostsBySection()` — if someone visits `/ml-and-math`, do you want daily AI briefs to also appear in a small `"Recent AI Daily Briefs"` strip there, or keep `/ml-and-math` strictly evergreen? Easy toggle either way.
 
 ---
 
-## 3. Small Open Decisions Before Implementing
+## 3. Settled Decisions (Day 1)
 
-1. **Homepage top section:** Should **Daily Brief** take the featured hero slot (as sketched above), or should evergreen posts stay featured with Daily Briefs as a strip underneath?
-2. **RSS feed (`/feed.xml`):** Include daily briefs in the main feed, or offer a separate `/daily/feed.xml`?
-3. **Section card layout:** 4-column grid (`Daily`, `ML & Math`, `Python`, `IBM i`) or keep 3 subject cards + a separate Daily Brief callout bar?
-4. **Cross-listing:** Should AI/LLM daily briefs also appear in a compact section on `/ml-and-math`?
-5. **Day 1 topic confirmation:** Ready to draft **#1 *HarnessTax* (`arXiv:2612.05657`)** with a companion Python cost-simulation script (`Content/DailyBlog/2026-12-27-harness-tax/script/harness_tax_sim.py`), or prefer a different pick from `2026-12-27-topic-shortlist.md`?
+1. **Homepage top section:** **Latest daily brief** takes the featured 3/5 hero slot; evergreen tutorials sit separately in **Latest guides & tutorials** below.
+2. **RSS feed (`/feed.xml`):** Includes daily briefs alongside evergreen standalone posts.
+3. **Section card layout:** 4-column desktop grid (`Daily Briefs`, `Machine Learning & Math`, `Python`, `IBM i`).
+4. **Cross-listing on `/ml-and-math`:** Not cross-listed — daily briefs live under `/daily` (and still appear on shared `/topics/*` pages and hubs).
+5. **Post badge:** Every brief currently shows the uniform `"Daily Brief · Research & Engineering"` badge.
+6. **Day 1 post:** *HarnessTax* (`arXiv:2612.05657`) with `harness_tax_sim.py` and `harness-tax-cover.jpg`.
+
+## 4. Deferred / Next Steps Before Scaling
+
+- **Required fact-check gate (add to daily workflow / skill):** Fetch the primary paper or official lab blog and verify **every number, comparison scope, and causal claim** line-by-line before committing. (Even Day 1 caught three scope/wording errors during review.)
+- **Source-file pipeline:** Add a `.src.html` (or Markdown) + build step modeled on `website/scripts/build-lessons.mjs` so daily briefs are never hand-maintained as pre-highlighted JSON.
+- **`/daily` archive enhancements (deferred):** Month grouping, source-type filters (Paper / Big Tech / Agents / Emerging Tech), and per-type badge labels.
+- **External plan alignment:** Record whether the daily series sits alongside or ahead of the ML course in your external `current-plan.md` (not stored in this repository) so future sessions stay aligned.

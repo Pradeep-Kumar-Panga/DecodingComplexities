@@ -492,7 +492,20 @@ for (const id of new Set(postEntries.flatMap((e) => [...text(e.content).matchAll
 }
 
 const stats = { missingImages: new Set(), otherIframes: [], internalLinks: 0, convertedScreenshots: 0, formulas: 0, mathKeysUsed: new Set(), highlighted: 0, removedVideos: 0, removedPrompts: 0 };
-if (existsSync(postsDir)) for (const f of readdirSync(postsDir)) rmSync(path.join(postsDir, f));
+if (existsSync(postsDir)) {
+  for (const f of readdirSync(postsDir)) {
+    const filePath = path.join(postsDir, f);
+    if (f.endsWith(".json")) {
+      try {
+        const existing = JSON.parse(readFileSync(filePath, "utf8"));
+        if (typeof existing.id === "string" && existing.id.startsWith("dc-daily-")) continue;
+      } catch {
+        // If a file cannot be parsed, remove it so the rebuild starts cleanly.
+      }
+    }
+    rmSync(filePath);
+  }
+}
 mkdirSync(postsDir, { recursive: true });
 
 let written = 0;

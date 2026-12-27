@@ -4,6 +4,8 @@ Status: **Brainstorm / Pending Final Selection** (branch: `daily-blog/2026-12-27
 
 Goal: Pick **one** high-signal topic for Day 1 of the daily AI/ML, LLM/Agents, and emerging tech blog on `Decoding Complexities` (`pradeeppanga.com`), validate the selection criteria, and finalize the post angle before automating the daily workflow.
 
+> **Verification note:** Specific numbers quoted in this shortlist are preliminary scouting notes and **have not all been verified line-by-line against primary papers yet**. Re-check every figure against the primary source before publishing any post drafted from this list.
+
 ## Recommended Pick
 
 ### 1. [RECOMMENDED] *HarnessTax: How Much Does the Harness Matter for Coding Agents?*
