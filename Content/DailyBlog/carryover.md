@@ -10,10 +10,11 @@ Small holding list of **genuinely high-signal** candidates from recent days that
 
 ---
 
-## Active Carryover (3 / 5)
+## Active Carryover (4 / 5)
 
 | Added | Expires | Topic | Source | Why Worth Keeping | Verification Status |
 |---|---|---|---|---|---|
 | 2026-12-27 | 2027-01-10 | Google DeepMind: Real-Time Security Oversight Agent | [deepmind.google/blog](https://deepmind.google/blog/bringing-real-time-security-oversight-to-ai-agents/) (Dec 21, 2026) | Hybrid architecture (deterministic rules + security tools + selective AI reasoning) — strong practical blueprint for production agents. | Unverified scouting note |
-| 2026-12-27 | 2027-01-10 | *FlashMEM: Bridging Agent Memory and Efficient LLM Inference* | [arXiv:2612.11982](https://arxiv.org/abs/2612.11982) (Dec 7, 2026) | Co-designs agent memory with non-prefix KV reuse — direct sequel to the existing KV Cache and RAG posts. | Unverified scouting note |
 | 2026-12-27 | 2027-01-10 | *Auth2State: Benchmarking Personalized Privacy in LLM Agent Memory* | [arXiv:2612.40465](https://arxiv.org/abs/2612.40465) (Dec 24, 2026) | Audits what agents are *allowed to keep* as consent evolves (ties into agent engineering + Cryptography/privacy hub). | Unverified scouting note |
+| 2026-12-28 | 2027-01-11 | *AttuneKV: Receiver-Aware KV-Cache Handoff for Efficient Multi-Agent Inference* | [arXiv:2612.37607](https://arxiv.org/abs/2612.37607) (Dec 23, 2026) | Accepted at ICLR 2027; achieves 2.92x TTFT speedup and 2.0x KV memory cut in multi-agent handoffs without persistent anchor pools. | Unverified scouting note |
+| 2026-12-28 | 2027-01-11 | *DemandKV: Learned Sparse Attention with Tiered KV Caching* | [arXiv:2612.35756](https://arxiv.org/abs/2612.35756) (Dec 21, 2026) | Retains complete KV in host DRAM with 68B routing index in GPU HBM (6.6%–13.3% BF16 KV); matches full-KV accuracy with 1.23x–3.39x higher goodput. | Unverified scouting note |
