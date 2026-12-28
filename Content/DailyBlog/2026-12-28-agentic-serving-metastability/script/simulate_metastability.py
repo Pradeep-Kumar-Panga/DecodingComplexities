@@ -57,8 +57,8 @@ def run_simulation(enable_ramp_meter: bool, seed: int = 42):
             session_turns[sid] = 0
 
             if enable_ramp_meter:
-                # RampMeter: estimate expected KV demand of open sessions
-                estimated_demand = len(kv_cache) + len(gpu_queue)
+                # RampMeter: estimate KV demand of open admitted sessions (without double-counting)
+                estimated_demand = len(kv_cache)
                 if estimated_demand >= KV_CAPACITY:
                     # Hold new session at on-ramp to protect ongoing sessions' prefixes
                     on_ramp_queue.append((sid, time))
@@ -102,11 +102,12 @@ def run_simulation(enable_ramp_meter: bool, seed: int = 42):
                     kv_cache.remove(sid)
                 del session_turns[sid]
 
-                # If RampMeter has waiting new sessions, admit the next in line
+                # If RampMeter has waiting new sessions, admit the next in line.
+                # Pass arr_t (original arrival time) so held-call latency includes on-ramp wait.
                 if enable_ramp_meter and on_ramp_queue and len(kv_cache) < KV_CAPACITY:
                     new_sid, arr_t = on_ramp_queue.popleft()
                     kv_cache.append(new_sid)
-                    gpu_queue.append((new_sid, time, 0))
+                    gpu_queue.append((new_sid, arr_t, 0))
 
         # Assign next call to GPU if idle
         if not active_gpu_call and gpu_queue:

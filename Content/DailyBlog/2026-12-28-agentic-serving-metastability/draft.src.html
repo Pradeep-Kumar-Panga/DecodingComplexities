@@ -14,13 +14,13 @@
 <article>
   <div>
     <p>If you run standard chat completions on an LLM inference cluster and hit a sudden traffic spike, the system behaves predictably: queues fill, response latency climbs, throughput saturates, and the moment the burst subsides, the server drains its backlog and returns to normal.</p>
-    <p>Run the exact same cluster on an <b>agentic workflow</b> — coding agents, multi-step tool-use loops, and autonomous pipelines — and a 20-minute traffic spike can permanently cripple the server. Even after the burst completely ends and incoming traffic drops back to an easily sustainable baseline, goodput stays at zero, latencies stay blown, and the server fails to recover.</p>
+    <p>Run the exact same cluster on an <b>agentic workflow</b> — coding agents, multi-step tool-use loops, and autonomous pipelines — and a 20-minute traffic spike can leave the server collapsed for the rest of the run. Even after the burst completely ends and incoming traffic drops back to an easily sustainable baseline, goodput stays at zero, latencies stay blown, and the server fails to recover.</p>
     <p>A new systems study from Georgia Tech — <i>Understanding and Preventing KV Capacity Driven Metastability in Agentic LLM Serving</i> (<a href="https://arxiv.org/abs/2612.38927" target="_blank" rel="noopener noreferrer">arXiv:2612.38927</a>, submitted December 23, 2026, by Euijun Chung, Jae Hyung Ju, Junhyeok Park, Moinuddin Qureshi, and Hyesoon Kim) — uncovers the exact physical mechanism behind this failure: <b>metastable collapse driven by key-value (KV) cache eviction and prefill recomputation</b>. The authors show why standard memory monitoring is blind to the threat, and how an admission control technique called <b>RampMeter</b> restores post-burst Service-Level Objective (SLO) attainment to roughly 90%.</p>
   </div>
 
   <h2 id="why-agentic-serving-breaks-conventional-queues">Why Agentic Serving Breaks Conventional Queues</h2>
   <div>
-    <p>In standard conversational serving, each API call is treated as an isolated request. Once output tokens are generated, the server discards or reuses only the static prompt prefix. If the server is overloaded, requests simply wait in a queue; when they reach the execution engine, the amount of compute required per token is constant.</p>
+    <p>In standard conversational serving, each API call is treated as an isolated request. Once output tokens are generated, the server discards or reuses only the static prompt prefix. If the server is overloaded, requests simply wait in a queue; each request is independent, so it does not create a cross-turn prefix-recomputation feedback loop — once incoming load falls below sustainable capacity, the queue drains.</p>
     <p>Agentic workloads operate on an entirely different paradigm: <b>sessions of sequential LLM calls punctuated by external tool execution and user pauses</b>. Across production traces analyzed in the paper — FreeInference (259 sessions from a developer platform) and Azure Copilot (22,492 sessions over seven days) — sessions exhibit extreme context accumulation and high prefix reuse:</p>
     <ul>
       <li><b>FreeInference:</b> A median of 39 LLM calls per session (35 tool-driven) over a 28-minute session duration, with 167,000 median input tokens per call but only 670 new input tokens per call — yielding <b>98% prefix reuse</b>.</li>
@@ -40,7 +40,7 @@
       <li><b>Prefill inflation:</b> Instead of computing attention over 700 new tokens, the GPU must recompute the entire 50,000–160,000 token history from scratch. In the paper's measurements, <b>recomputed prefixes account for 87% to 92% of all prefill tokens and consume an estimated 67% to 77% of total GPU busy time</b>.</li>
       <li><b>Latency explosion:</b> Each call takes <b>3x to 4x more GPU time</b> than it would with its prefix cached.</li>
       <li><b>Session lifespan extension:</b> Because individual calls take 3x to 4x longer, sessions stay unfinished in the system far longer.</li>
-      <li><b>Self-sustaining collapse:</b> Having more open, unfinished sessions competing for the fixed KV pool accelerates eviction even further. By the time the arrival burst subsides and traffic drops back to the baseline rate (<i>r</i><sub>0</sub> = 0.82&lambda;<sub>SLO</sub>), the prefix hit rate has crashed from ~90% to near zero. Even normal traffic now requires 3x to 4x more compute than the GPUs possess, permanently locking the server in an overloaded state.</li>
+      <li><b>Self-sustaining collapse:</b> Having more open, unfinished sessions competing for the fixed KV pool accelerates eviction even further. By the time the arrival burst subsides and traffic drops back to the baseline rate (<i>r</i><sub>0</sub> = 0.82&lambda;<sub>SLO</sub>), the prefix hit rate has crashed from ~90% to near zero. Even normal traffic now requires 3x to 4x more compute than the GPUs possess, leaving the server collapsed for the rest of the tested run.</li>
     </ol>
     <p>On conversational traces (like Chutes, with independent single calls), a 10x arrival burst cleared and recovered within 13 to 30 minutes. But on Azure Copilot and FreeInference, unmanaged servers exposed to a 20-minute burst suffered a total collapse where goodput dropped to zero and failed to recover before the end of the evaluation run.</p>
   </div>
@@ -70,9 +70,9 @@
 
   <h2 id="simulating-the-metastable-loop-in-python">Simulating the Metastable Loop in Python</h2>
   <div>
-    <p>To see how a 3x to 4x recomputation penalty interacts with queueing delays to create persistent collapse, we can model the core mechanics in a deterministic discrete-event simulation. The script below simulates a multi-turn agentic workload on a fixed KV cache budget, subjects it to a 20-second arrival burst, and compares an unconstrained baseline against RampMeter admission control:</p>
+    <p>To illustrate how a 3x to 4x recomputation penalty interacts with queueing delays, the script below builds a <b>simplified toy discrete-event model</b> (not a realistic RampMeter benchmark, as it uses synthetic single-server parameters rather than production traces). It subjects a fixed KV cache budget to a 20-second arrival burst and compares an unconstrained baseline against RampMeter-style admission control, counting on-ramp wait time in each held session's first-call latency:</p>
     <pyfile src="script/simulate_metastability.py" />
-    <p>Notice the stark difference in the post-burst observation window (seconds 80 to 130, well after the burst ended at second 50). The baseline server entered complete metastable collapse: its cache hit rate stayed at 0.0%, its turn latency averaged 27.55 seconds, and it managed only 127 completions while accumulating a 122-request backlog. In contrast, RampMeter preserved cached prefixes for admitted sessions, completing 313 calls with a 2.12-second average latency and a 100% cache hit rate.</p>
+    <p>In this toy run's post-burst observation window (seconds 80 to 130, well after the burst ended at second 50), the baseline server stayed trapped in collapse: its cache hit rate remained at 0.0%, mean turn latency hit 27.55 seconds, and it completed 127 calls with a 122-request backlog. With admission control, held first calls absorb the on-ramp wait penalty (bringing post-burst SLO attainment to 73.8%), while returning turns keep their cached prefixes (100.0% hit rate), completing 309 calls at 2.10 seconds mean latency and draining the backlog to zero.</p>
   </div>
 
   <h2 id="get-the-code">Get the Code</h2>
@@ -88,10 +88,10 @@
     </figure>
     <p>Key takeaways from the Georgia Tech study:</p>
     <ul>
-      <li><b>The agentic failure mode:</b> Unconstrained multi-turn agentic serving is vulnerable to metastable collapse. In production trace replays on Azure Copilot and FreeInference, temporary arrival bursts triggered positive feedback loops of prefix eviction and recomputation that drove goodput to zero indefinitely.</li>
+      <li><b>The agentic failure mode:</b> Unconstrained multi-turn agentic serving is vulnerable to metastable collapse. In production trace replays on Azure Copilot and FreeInference, temporary arrival bursts triggered positive feedback loops of prefix eviction and recomputation that drove goodput to zero for the rest of the tested run.</li>
       <li><b>The cost of a miss:</b> Recomputed prefixes accounted for <b>87% to 92% of prefill tokens</b> and <b>67% to 77% of GPU busy time</b>, inflating individual call runtimes by <b>3x to 4x</b>.</li>
       <li><b>Occupancy is uninformative:</b> Because serving systems speculatively retain KV caches, memory tiers remain <b>99.4% to 100% occupied</b> even during healthy baseline operation.</li>
-      <li><b>RampMeter prevents collapse:</b> By predicting expected KV demand (<i>S</i>(<i>t</i>)) using offline-profiled return probabilities and delaying only the first turn of new sessions during bursts, RampMeter maintained cluster stability and restored post-burst SLO attainment to roughly <b>90%</b> on a physical 8x H200 vLLM cluster.</li>
+      <li><b>RampMeter prevents collapse:</b> By predicting expected KV demand (<i>S</i>(<i>t</i>)) using offline-profiled return probabilities and delaying only the first turn of new sessions during bursts, RampMeter maintained server stability and restored post-burst SLO attainment to roughly <b>90%</b> on a real vLLM server running Qwen3-30B-A3B on one H200 GPU with a CPU KV tier.</li>
     </ul>
   </div>
 
