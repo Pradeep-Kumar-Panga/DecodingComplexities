@@ -40,7 +40,7 @@
       <li><b>Prefill inflation:</b> Instead of computing attention over 700 new tokens, the GPU must recompute the entire 50,000–160,000 token history from scratch. In the paper's measurements, <b>recomputed prefixes account for 87% to 92% of all prefill tokens and consume an estimated 67% to 77% of total GPU busy time</b>.</li>
       <li><b>Latency explosion:</b> Each call takes <b>3x to 4x more GPU time</b> than it would with its prefix cached.</li>
       <li><b>Session lifespan extension:</b> Because individual calls take 3x to 4x longer, sessions stay unfinished in the system far longer.</li>
-      <li><b>Self-sustaining collapse:</b> Having more open, unfinished sessions competing for the fixed KV pool accelerates eviction even further. By the time the arrival burst subsides and traffic drops back to the baseline rate ($r_0 = 0.82 \lambda_{\mathrm{SLO}}$), the prefix hit rate has crashed from ~90% to near zero. Even normal traffic now requires 3x to 4x more compute than the GPUs possess, permanently locking the server in an overloaded state.</li>
+      <li><b>Self-sustaining collapse:</b> Having more open, unfinished sessions competing for the fixed KV pool accelerates eviction even further. By the time the arrival burst subsides and traffic drops back to the baseline rate (<i>r</i><sub>0</sub> = 0.82&lambda;<sub>SLO</sub>), the prefix hit rate has crashed from ~90% to near zero. Even normal traffic now requires 3x to 4x more compute than the GPUs possess, permanently locking the server in an overloaded state.</li>
     </ol>
     <p>On conversational traces (like Chutes, with independent single calls), a 10x arrival burst cleared and recovered within 13 to 30 minutes. But on Azure Copilot and FreeInference, unmanaged servers exposed to a 20-minute burst suffered a total collapse where goodput dropped to zero and failed to recover before the end of the evaluation run.</p>
   </div>
@@ -49,19 +49,19 @@
   <div>
     <p>A natural reaction from infrastructure teams is to monitor GPU memory utilization or KV cache occupancy. The researchers demonstrate that this metric is fundamentally deceptive for two reasons.</p>
     <p>First, under healthy operation, serving systems retain cached prefixes speculatively. As a result, <b>KV memory tiers sit at 99.4% to 100% occupancy even under light, stable loads</b>. Watching memory fill tells operators nothing about how close the server is to evicting prefixes that will actually be reused.</p>
-    <p>Second, the authors derive an analytical model of decode dynamics showing that active KV demand grows <b>superlinearly</b> with normalized throughput $\rho$:</p>
-    <p>$$C(\lambda) = \frac{k \alpha}{\beta} \cdot \frac{\rho}{1 - \rho}$$</p>
-    <p>where $\alpha$ is fixed decode step overhead, $\beta$ is the per-request KV read time, and $\rho = \beta L_{\mathrm{out}} \lambda$. The slope of required KV capacity grows as $1 / (1 - \rho)^2$. On an 8x NVIDIA H200 node running Qwen3-235B at 32K context, an 11% increase in request load quadrupled the SLO violation rate, while a 38% increase in request rate raised KV requirements by 2.8x. A server that appears to have ample headroom can cross into saturation with a negligible bump in traffic.</p>
+    <p>Second, the authors derive an analytical model of decode dynamics showing that active KV demand grows <b>superlinearly</b> with normalized throughput <i>&rho;</i>:</p>
+    <div class="math-display"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><mrow><mi>C</mi><mo stretchy="false">(</mo><mi>&lambda;</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mi>k</mi><mi>&alpha;</mi></mrow><mi>&beta;</mi></mfrac><mo>&sdot;</mo><mfrac><mi>&rho;</mi><mrow><mn>1</mn><mo>&minus;</mo><mi>&rho;</mi></mrow></mfrac></mrow></math></div>
+    <p>where <i>&alpha;</i> is fixed decode step overhead, <i>&beta;</i> is the per-request KV read time, and <i>&rho;</i> = <i>&beta; L</i><sub>out</sub> <i>&lambda;</i>. The slope of required KV capacity grows as 1 / (1 &minus; <i>&rho;</i>)<sup>2</sup>. On an 8x NVIDIA H200 node running Qwen3-235B at 32K context, an 11% increase in request load quadrupled the SLO violation rate, while a 38% increase in request rate raised KV requirements by 2.8x. A server that appears to have ample headroom can cross into saturation with a negligible bump in traffic.</p>
   </div>
 
   <h2 id="the-solution-traffic-metering-at-the-on-ramp">The Solution: Traffic Metering at the On-Ramp</h2>
   <div>
-    <p>Because total KV occupancy is uninformative and dropping cache hit rates are a lagging indicator (the damage is already done), the authors built a <b>KV pressure model</b>. It estimates the expected future KV demand $S(t)$ of all currently open sessions:</p>
-    <p>$$S(t) = \sum_{s \in \mathcal{S}_{\mathrm{open}}(t)} w_s(t) \, v_s$$</p>
-    <p>Here, $v_s$ is the estimated KV footprint based on session history and expected growth, while $w_s(t)$ is the probability that session $s$ will return within a 24-hour horizon given its current idle elapsed time $d_s$ (running or queued sessions have $w_s(t) = 1$). Across 466 experimental runs, this pressure model warned of impending collapse <b>an average of 10 minutes before the prefix-cache hit rate dropped</b>, predicting all 60 observed collapses.</p>
+    <p>Because total KV occupancy is uninformative and dropping cache hit rates are a lagging indicator (the damage is already done), the authors built a <b>KV pressure model</b>. It estimates the expected future KV demand <i>S</i>(<i>t</i>) of all currently open sessions:</p>
+    <div class="math-display"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><mrow><mi>S</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mo>=</mo><munder><mo>&sum;</mo><mrow><mi>s</mi><mo>&isin;</mo><msub><mi>S</mi><mi>open</mi></msub><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo></mrow></munder><msub><mi>w</mi><mi>s</mi></msub><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mspace width="0.167em"></mspace><msub><mi>v</mi><mi>s</mi></msub></mrow></math></div>
+    <p>Here, <i>v</i><sub><i>s</i></sub> is the estimated KV footprint based on session history and expected growth, while <i>w</i><sub><i>s</i></sub>(<i>t</i>) is the probability that session <i>s</i> will return within a 24-hour horizon given its current idle elapsed time <i>d</i><sub><i>s</i></sub> (running or queued sessions have <i>w</i><sub><i>s</i></sub>(<i>t</i>) = 1). Across 466 experimental runs, this pressure model warned of impending collapse <b>an average of 10 minutes before the prefix-cache hit rate dropped</b>, predicting all 60 observed collapses.</p>
     <p>Using this early-warning signal, the authors introduce <b>RampMeter</b>, an admission controller inspired by highway on-ramp metering:</p>
     <ul>
-      <li><b>Protect active sessions:</b> When admitting a new session would push expected aggregate KV demand beyond capacity ($S(t) + v_{\mathrm{new}} > C_{\mathrm{pool}}$), RampMeter delays the session at the entrance.</li>
+      <li><b>Protect active sessions:</b> When admitting a new session would push expected aggregate KV demand beyond capacity (<i>S</i>(<i>t</i>) + <i>v</i><sub>new</sub> &gt; <i>C</i><sub>pool</sub>), RampMeter delays the session at the entrance.</li>
       <li><b>Never delay returning turns:</b> Subsequent calls belonging to already-admitted sessions bypass the on-ramp and go straight to the scheduler. Delaying a returning turn would only prolong its session and worsen KV pressure.</li>
       <li><b>Zero penalty in steady state:</b> Under normal load, RampMeter almost never intervenes. In evaluations, it delayed 0 sessions on Azure Copilot and only 2 of 181 sessions on FreeInference (for at most 23 seconds).</li>
       <li><b>Rapid post-burst recovery:</b> During a severe burst, newly arriving sessions wait at the on-ramp (22 to 35 minutes median wait in trace replay), but active sessions keep their cached prefixes, complete their work, and exit cleanly. Post-burst SLO attainment rebounds to approximately <b>90%</b> (compared to 0% for unconstrained baseline serving on Azure Copilot).</li>
@@ -77,13 +77,7 @@
 
   <h2 id="get-the-code">Get the Code</h2>
   <div>
-    <p>You can run this simulation locally with standard Python 3 (no third-party dependencies required):</p>
-    <pre data-role="code" data-lang="bash"><code># Clone the Decoding Complexities repository
-git clone https://github.com/Pradeep-Kumar-Panga/DecodingComplexities.git
-cd DecodingComplexities
-
-# Run the metastability simulation
-python3 Content/DailyBlog/2026-12-28-agentic-serving-metastability/script/simulate_metastability.py</code></pre>
+    <p>The self-contained Python simulation script (standard library only, no API key required): <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/DailyBlog/2026-12-28-agentic-serving-metastability/script/simulate_metastability.py" target="_blank" rel="noopener noreferrer">simulate_metastability.py</a>.</p>
   </div>
 
   <h2 id="summary">Summary</h2>
@@ -97,7 +91,7 @@ python3 Content/DailyBlog/2026-12-28-agentic-serving-metastability/script/simula
       <li><b>The agentic failure mode:</b> Unconstrained multi-turn agentic serving is vulnerable to metastable collapse. In production trace replays on Azure Copilot and FreeInference, temporary arrival bursts triggered positive feedback loops of prefix eviction and recomputation that drove goodput to zero indefinitely.</li>
       <li><b>The cost of a miss:</b> Recomputed prefixes accounted for <b>87% to 92% of prefill tokens</b> and <b>67% to 77% of GPU busy time</b>, inflating individual call runtimes by <b>3x to 4x</b>.</li>
       <li><b>Occupancy is uninformative:</b> Because serving systems speculatively retain KV caches, memory tiers remain <b>99.4% to 100% occupied</b> even during healthy baseline operation.</li>
-      <li><b>RampMeter prevents collapse:</b> By predicting expected KV demand ($S(t)$) using offline-profiled return probabilities and delaying only the first turn of new sessions during bursts, RampMeter maintained cluster stability and restored post-burst SLO attainment to roughly <b>90%</b> on a physical 8x H200 vLLM cluster.</li>
+      <li><b>RampMeter prevents collapse:</b> By predicting expected KV demand (<i>S</i>(<i>t</i>)) using offline-profiled return probabilities and delaying only the first turn of new sessions during bursts, RampMeter maintained cluster stability and restored post-burst SLO attainment to roughly <b>90%</b> on a physical 8x H200 vLLM cluster.</li>
     </ul>
   </div>
 

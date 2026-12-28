@@ -107,11 +107,11 @@ function fallbackHighlightBash(code) {
         return `<span style="color:#6A737D">${escHtml(line)}</span>`;
       }
       return escHtml(line)
-        .replace(/\b(git|cd|python3|npm|node|npx)\b/g, '<span style="color:#F97583">$1</span>')
         .replace(
           /(https?:\/\/[^\s]+)/g,
           '<span style="color:#9ECBFF">$1</span>'
-        );
+        )
+        .replace(/(?<![./-])\b(git|cd|python3|npm|node|npx)\b(?![./-])/g, '<span style="color:#F97583">$1</span>');
     })
     .join("\n");
 }
