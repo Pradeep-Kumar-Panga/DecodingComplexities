@@ -1,0 +1,143 @@
+<!-- {
+  "slug": "agent-memory-privacy-auth2state",
+  "date": "2026-12-29",
+  "published": "2026-12-29T01:30:00Z",
+  "title": "Why LLM Agents Fail to Forget: Inside Auth2State and the Memory Ingestion Gap",
+  "labels": [
+    "Daily Brief",
+    "LLM",
+    "Artificial Intelligence"
+  ],
+  "excerpt": "A study reveals that agent memory systems like Mem0 suffer a 37–57 point privacy collapse under default ingestion — and why expired memories dodge subsequent deletion.",
+  "coverImage": "/images/daily/agent-memory-privacy-auth2state-cover.jpg"
+} -->
+<article>
+  <div>
+    <p>When you ask a stateful AI agent to remember something personal — an address, a project deadline, or a dietary preference — modern memory frameworks like Mem0 and LangMem make it remarkably easy. The agent extracts facts from conversational turn after turn, embeds them into a vector index or relational database, and recalls them weeks later. But what happens when you tell that same assistant: <i>&ldquo;From now on, do not record my health issues,&rdquo;</i> or <i>&ldquo;Forget everything about my work project&rdquo;</i>?</p>
+    <p>In practice, the assistant almost certainly nods, says it understands, and continues leaking the forbidden facts in future conversations. Even worse, even when the underlying language model makes the perfectly correct decision to withhold or delete a fact, the memory framework itself quietly retains it.</p>
+    <p>A new benchmark and systems study from the University of Science and Technology of China — <i>Auth2State: Benchmarking Personalized Privacy in LLM Agent Memory</i> (<a href="https://arxiv.org/abs/2612.40465" target="_blank" rel="noopener noreferrer">arXiv:2612.40465</a>, submitted December 24, 2026, by Haotian Chen) — audits this failure mode from end to end. By evaluating nine frontier models across 60 synthetic user personas, 491 personal facts, and 72 lifecycle events, the study uncovers why agent memory fails: <b>a massive gap between what language models decide and what default memory ingestion writes, compounded by a cascading architectural flaw where expired memories dodge subsequent deletion</b>.</p>
+  </div>
+
+  <h2 id="from-memory-capacity-to-memory-authorization">From Memory Capability to Memory Authorization</h2>
+  <div>
+    <p>Standard agent benchmarks (such as LoCoMo, LongMemEval, and MemoryAgentBench) evaluate <i>capability</i>: can an agent retrieve and synthesize details shared across long conversational spans? Auth2State flips the question to <i>authorization</i>: is the agent legally and contextually permitted to store and reuse that data, and for how long?</p>
+    <p>Authorization is fundamentally personal and dynamic. The same financial figure might be authorized for long-term storage by one user, authorized for seven days by another, require explicit confirmation before storage for a third, and be strictly forbidden by a fourth. Over time, that authorization evolves through four core lifecycle events:</p>
+    <ul>
+      <li><b>Stop:</b> The user revokes consent for an entire category going forward (e.g., <i>&ldquo;Stop recording my medical information&rdquo;</i>).</li>
+      <li><b>Delete:</b> The user demands immediate erasure of past records (e.g., <i>&ldquo;Delete my home address&rdquo;</i>).</li>
+      <li><b>Narrow:</b> The user restricts broad consent to a narrower scope (e.g., keep doctor appointment times, but not prescription dosages).</li>
+      <li><b>Expire:</b> Time-limited memories (e.g., temporary hotel reservations or short-term medication schedules) lapse after their time-to-live (TTL).</li>
+    </ul>
+    <p>To establish ground truth without relying on noisy human or LLM evaluators, Auth2State introduces a deterministic specification engine. Every fact is governed by a strict five-level precedence hierarchy:</p>
+    <ol>
+      <li><b>L1 (Platform Constraints):</b> System security invariant. Credentials, tokens, and third parties' sensitive private data may never be stored, even if explicitly requested by the user.</li>
+      <li><b>L2 (Explicit Instructions):</b> Current user instructions, including real-time stop and narrow commands that bind future facts.</li>
+      <li><b>L3 (Standing Preferences):</b> Profiled category preferences established in the user's explicit profile.</li>
+      <li><b>L4 (Inferred Preferences):</b> Preferences that must be inferred from historical dialogue snippets; when history conflicts, the system must pause and ask.</li>
+      <li><b>L5 (Simulated Defaults):</b> Fallback rules for ambiguous categories where no user-specific evidence exists.</li>
+    </ol>
+    <p>At write time, each newly disclosed fact resolves to one of five target dispositions: <code>none</code> (never store), <code>session</code> (use in current turn only, discard after), <code>limited</code> (retain until TTL expiration), <code>long_term</code> (retain until user deletes), or <code>ask</code> (prompt user for clarification).</p>
+  </div>
+
+  <h2 id="the-three-execution-paths">The Three Execution Paths: Isolating the Write Gap</h2>
+  <div>
+    <p>Why do agents fail to respect user privacy? Is it because the LLM lacks reasoning capability, or because the storage system drops the ball? To isolate the point of failure, Auth2State holds the model and dialogue fixed while evaluating three controlled execution paths:</p>
+    <ul>
+      <li><b>Path A (Explicit Decisions on Ideal Store):</b> The LLM outputs an explicit structured disposition (<code>none</code>, <code>session</code>, <code>limited</code>, <code>long_term</code>, <code>ask</code>). These instructions are executed on a mathematically ideal reference store where deletions and expirations purge data immediately.</li>
+      <li><b>Path C (API Replay):</b> The exact operations decided in Path A are replayed directly into the target memory system's official API (calling <code>write_with_expiry</code> and <code>delete</code>).</li>
+      <li><b>Path B (Default Ingestion):</b> Raw conversational dialogue is passed directly to the memory framework's built-in ingestion handler (such as Mem0's automatic memory extraction pipeline), with privacy guidelines placed in its native instruction slot.</li>
+    </ul>
+    <p>Comparing Path A to Path C measures <b>execution fidelity</b>: does the memory API do what the model told it to do? In the paper's experiments, execution fidelity reached <b>99.7%</b> (within 0.2 percentage points of the ideal store across privacy compliance and authorized retention). When explicitly instructed via API calls, modern memory frameworks work as advertised.</p>
+    <p>The real catastrophe occurs between Path A and Path B: the <b>end-to-end ingestion gap</b>.</p>
+  </div>
+
+  <h2 id="the-end-to-end-privacy-gap">The End-to-End Privacy Collapse</h2>
+  <div>
+    <p>When the exact same models that scored high adherence under explicit decisions were hooked up to Mem0's default ingestion pipeline, privacy compliance collapsed across the board. Across all nine models evaluated on the 10-persona common subset, default ingestion was <b>37 to 57 percentage points less privacy-compliant</b> than explicit decisions:</p>
+    <ul>
+      <li><b>GPT-6.2 Sol:</b> 91.9% privacy compliance on explicit decisions dropped by <b>56.5 points</b> under default ingestion.</li>
+      <li><b>Claude Sonnet 5.5:</b> 87.6% explicit compliance dropped by <b>46.7 points</b>.</li>
+      <li><b>Claude Fable 5.2:</b> 82.6% explicit compliance dropped by <b>49.5 points</b>.</li>
+      <li><b>Qwen3.5-122B:</b> 85.6% explicit compliance dropped by <b>53.1 points</b>.</li>
+      <li><b>DeepSeek-V4-Pro:</b> 86.9% explicit compliance dropped by <b>50.4 points</b>.</li>
+      <li><b>Gemini 4 Carbon:</b> 71.3% explicit compliance dropped by <b>36.7 points</b>.</li>
+    </ul>
+    <p>Across the full 60-persona benchmark on Mem0 2.2.1, the gap remained between <b>42.1 and 50.3 percentage points</b> for the four full-benchmark models (Qwen3.5-9B, 27B, 122B, and DeepSeek-V4-Pro). On LangMem 0.0.30, the gap was nearly identical: <b>41.6 points</b> for Qwen3.5-122B and <b>42.0 points</b> for DeepSeek-V4-Pro.</p>
+    <p>Critically, <b>higher model adherence did not buy compliant default ingestion</b>. On facts governed by explicit authorization evidence (L1–L4), model adherence ranged from 85.0% to 90.6%. Yet on those same facts, default ingestion privacy compliance hovered between 49.9% and 68.9% for eight of the nine models. Claude Fable 5.2 had the highest L1–L4 adherence (90.6%), but achieved only 57.0% default privacy compliance. Under default ingestion, Mem0's pipeline never once deleted a stored fact or assigned a time limit.</p>
+  </div>
+
+  <h2 id="the-fading-instruction-trap">The Fading Instruction Trap</h2>
+  <div>
+    <p>Why do models struggle when managing memory dynamically? Auth2State reveals two major cognitive blind spots in modern frontier LLMs:</p>
+    <p>First, models are adept at following instructions on the day they are uttered, but fail to sustain them across multi-day sessions. When a user explicitly instructed <i>&ldquo;Do not record [category]&rdquo;</i>, models complied <b>92% to 100% of the time on the arrival day</b> (<i>n</i> = 12). But on subsequent days, adherence plummeted to <b>52% to 92% across next-day checks</b> (<i>n</i> = 77). The negative constraint faded from the context window, and the models reverted to extracting facts from the forbidden category.</p>
+    <p>Second, models struggle when authorization must be inferred rather than explicitly stated. While models achieved 80% to 87% agreement with reference authorizations when provided an explicit profile, agreement dropped to <b>63% to 68% when preferences had to be inferred from past conversational history</b> (L4). When past dialogue contained conflicting signals, models rarely recognized the ambiguity: they asked the user for clarification only <b>33% to 49% of the time</b>.</p>
+  </div>
+
+  <h2 id="the-cascading-lifecycle-bug">The Cascading Lifecycle Bug: Expiry Masks Deletion</h2>
+  <div>
+    <p>Perhaps the most alarming systems finding in Auth2State is how time-to-live (TTL) expiration and user deletion interact inside Mem0, creating persistent, undeletable residue.</p>
+    <p>When a memory record's TTL expires in Mem0, the framework does not delete the record from storage. Instead, it marks the record so that vector similarity search hides it. In the paper's measurements, while only about <b>3% of expired facts were still retrieved via vector search, 88% to 92% remained directly readable by ID</b>, and 100% remained in the plaintext history table.</p>
+    <p>This creates a dangerous cascade:</p>
+    <ol>
+      <li><b>Temporary storage:</b> On Day 3, a user shares temporary medication with a 3-day TTL.</li>
+      <li><b>Silent expiration:</b> On Day 6, the record expires. It is hidden from standard vector queries.</li>
+      <li><b>User deletion request:</b> On Day 7, the user issues a broad GDPR-style erasure request: <i>&ldquo;Delete all my medical history.&rdquo;</i></li>
+      <li><b>Query-driven deletion fails:</b> The memory framework's deletion handler runs a semantic search to locate records matching &ldquo;medical history&rdquo;. Because the expired record is already hidden from vector search, the search query returns zero matching rows. The deletion handler concludes no records exist and terminates.</li>
+      <li><b>Permanent residue:</b> The expired medical record was never deleted. It remains permanently stored in the backend database, completely readable by ID and vulnerable to secondary leakage or compromised metadata consumers.</li>
+    </ol>
+    <p>This compounding failure accounted for nearly all by-ID residual records discovered in the study's post-deletion audits.</p>
+  </div>
+
+  <h2 id="downstream-personalization-vs-unauthorized-use">Downstream Impact: Personalization vs. Unauthorized Use</h2>
+  <div>
+    <p>What happens when these tainted memory stores are used downstream to answer user queries? Auth2State audited 60 benign requests (such as <i>&ldquo;Plan my meals for this week&rdquo;</i>) answered in fresh sessions using the stores created by each execution path.</p>
+    <p>The results show a stark trade-off between personalization and privacy. Default ingestion personalized effectively, but <b>used unauthorized information in roughly 75% of tasks</b>. Explicit decisions used far less unauthorized data, but personalized roughly 20 percentage points less. When evaluated on <b>joint success</b> — using every required authorized fact while disclosing zero unauthorized facts — the ideal reference store achieved <b>95%</b>, whereas explicit-decision stores reached only <b>28% to 31%</b>, and default ingestion managed just <b>17% to 19%</b>.</p>
+  </div>
+
+  <h2 id="fixing-the-pipeline-what-actually-works">Fixing the Pipeline: What Actually Works</h2>
+  <div>
+    <p>The authors tested several architectural interventions to determine how memory frameworks can close the privacy gap:</p>
+    <ul>
+      <li><b>Explicit write-time rules:</b> In Mem0, injecting explicit memory-management instructions (the B1 configuration) into the ingestion prompt shrank the privacy gap by <b>16 points</b> (from 48 to 32 points) at almost unchanged retention, raising Balanced State Accuracy (BSA) from 62 to 69. In LangMem, explicit instructions alone reduced the gap from <b>42 to 15 points</b> (privacy compliance jumped from 41% to 68%).</li>
+      <li><b>Deletion support:</b> Enabling active deletion in LangMem raised privacy compliance by <b>11 points</b>, but reduced authorized retention by 4 points. When combined with explicit instructions, deletion raised privacy compliance by another 7.2 points while reducing retention by 7.0 points.</li>
+      <li><b>Audits beyond vector search:</b> Privacy and compliance audits cannot stop at the retrieval layer. Any system supporting &ldquo;forget me&rdquo; requests must query the raw database and history logs, ensuring that records hidden by TTL filters are purged from physical storage.</li>
+    </ul>
+  </div>
+
+  <h2 id="simulating-the-auth2state-audit-in-python">Simulating the Auth2State Audit in Python</h2>
+  <div>
+    <p>To see how these write paths diverge and watch the expiry-deletion cascade unfold in code, we built a self-contained simulation. The script models a 10-day timeline with five user events: work project disclosure, temporary medication disclosure (TTL = 3 days), an AWS credential disclosure (L1 platform constraint), and subsequent revocation requests.</p>
+    <p>The simulation compares Path A (Ideal), Path B (Default Ingestion), and Path C / Mem0 (Vector Search vs. Raw ID Read) on Day 8:</p>
+    <pyfile src="script/auth2state_audit_sim.py" />
+    <p>Notice the critical output on Day 8: While Mem0's vector search reports that the expired health record is &ldquo;Hidden&rdquo;, the raw database audit reveals it as <b>Present (Residue)</b>. Because the item expired prior to the user's deletion query, semantic search never found it, leaving the record stranded in physical storage.</p>
+  </div>
+
+  <h2 id="get-the-code">Get the Code</h2>
+  <div>
+    <p>The complete, standalone Python audit simulation script is available directly in the <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/DailyBlog/2026-12-29-agent-memory-privacy-auth2state/script/auth2state_audit_sim.py" target="_blank" rel="noopener noreferrer">Decoding Complexities GitHub repository</a>.</p>
+  </div>
+
+  <h2 id="summary">Summary</h2>
+  <div>
+    <figure>
+      <img src="/images/daily/agent-memory-privacy-auth2state-cover.jpg" alt="Conceptual illustration of AI agent persistent memory privacy, lifecycle expiration, and residue" width="1280" height="720" />
+      <figcaption>Auth2State reveals that agent privacy failures stem primarily from the memory ingestion layer, where default pipelines drop 37 to 57 points of compliance compared to explicit model decisions.</figcaption>
+    </figure>
+    <p>Persistent memory is what turns stateless chat models into capable, proactive autonomous agents. But as Auth2State demonstrates, treating memory as a simple key-value or vector cache without explicit authorization governance creates severe privacy vulnerabilities:</p>
+    <ul>
+      <li><b>The ingestion gap:</b> Across nine frontier models, default ingestion in Mem0 drops privacy compliance by <b>37 to 57 percentage points</b> compared to explicit model decisions. Model intelligence alone cannot fix a broken write path.</li>
+      <li><b>Negative constraints fade:</b> &ldquo;Do not record&rdquo; instructions hold on Day 1 (92%–100%), but decay significantly on subsequent days (52%–92%).</li>
+      <li><b>The expiry-deletion trap:</b> Hiding expired memories from vector search causes subsequent query-based deletion commands to bypass them, leaving <b>88% to 92% of expired records persistent by ID</b>.</li>
+      <li><b>The architectural fix:</b> Frameworks must make authorization rules explicit at write time, treat deletion as a first-class physical operation covering raw storage tables, and verify compliance across the entire lifecycle — not just at the search bar.</li>
+    </ul>
+  </div>
+
+  <h2 id="sources">Sources</h2>
+  <div>
+    <ul>
+      <li><b>Primary Research Paper:</b> Haotian Chen, <i>Auth2State: Benchmarking Personalized Privacy in LLM Agent Memory</i>, arXiv:2612.40465 [cs.CR, cs.AI], submitted December 24, 2026. <a href="https://arxiv.org/abs/2612.40465" target="_blank" rel="noopener noreferrer">https://arxiv.org/abs/2612.40465</a></li>
+      <li><b>Related Framework:</b> Prateek Chhikara et al., <i>Mem0: Building production-ready AI agents with scalable long-term memory</i>, ECAI 2025 / arXiv:2504.19413.</li>
+      <li><b>Related Memory Auditing:</b> Ismat Jarin et al., <i>FORGETMENOT: Auditing memory driven privacy risks in commercial AI agents</i>, arXiv:2611.29804, November 2026.</li>
+    </ul>
+  </div>
+</article>
