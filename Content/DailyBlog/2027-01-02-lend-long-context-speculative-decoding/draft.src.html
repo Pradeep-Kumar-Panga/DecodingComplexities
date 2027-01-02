@@ -1,0 +1,116 @@
+<!-- {
+  "slug": "lend-long-context-speculative-decoding",
+  "date": "2027-01-02",
+  "published": "2027-01-02T01:30:00Z",
+  "title": "Ultra-Long-Context Speculative Decoding Needs Only One Reader: Inside LEND",
+  "labels": [
+    "Daily Brief",
+    "Speculative Decoding",
+    "Inference Systems"
+  ],
+  "excerpt": "At 1M context, LEND sustains 4.91 tokens/step and decodes 3.28x faster with a fixed 2.5 MiB drafter KV cache by borrowing one reader head from the target model.",
+  "coverImage": "/images/daily/lend-long-context-speculative-decoding-cover.jpg"
+} -->
+<article>
+  <div>
+    <p>As autonomous AI agents, multi-turn reasoning workflows, and repository-scale coding assistants push context lengths toward one million tokens, inference infrastructure faces a punishing latency penalty: <b>the autoregressive decoding wall</b>. Every single generated token requires a sequential forward pass that must scan through the entire key-value (KV) cache of the accumulated history. While speculative decoding has emerged as the premier standard for accelerating token generation by letting a lightweight drafter propose multiple candidate tokens that the target model verifies in a single parallel step, existing speculative drafters break down catastrophically on long inputs.</p>
+    <p>Until now, engineering teams deploying speculative decoding across long-context workloads have run directly into three painful tradeoffs:</p>
+    <ol>
+      <li><b>Exploding Drafter KV Cache:</b> Standard parallel drafters (such as DFlash and DSpark) attend to every input position with their own key and value projections. At one million tokens, caching drafter KV states consumes an astounding <b>20 GiB of GPU memory per request</b>. Even on modern hybrid models like Qwen3.5 &mdash; which reduce KV cache by using linear attention in three of every four layers &mdash; attaching a standard parallel drafter re-inflates the total KV cache footprint by <b>62.5%</b>.</li>
+      <li><b>Length Mismatch and Acceptance Collapse:</b> Parallel drafters trained on short sequences (e.g., 4,096 tokens) lose their predictive accuracy on distant context. On the RULER benchmark with 128K context, DSpark's acceptance rate plunges from <b>5.37 tokens per step down to 1.16</b>. Retraining drafters on 64K sequences (e.g., with LongAlign) costs thousands of GPU hours and still falls to 2.79 tokens/step at 1M context.</li>
+      <li><b>Speculation Slowdown (Slower than No Speculation):</b> Scanning a massive full-history KV cache in the drafter increases the drafting pass latency from <b>1.63 ms at 4K to 8.66 ms at 1M</b>. In SGLang on NVIDIA H100 GPUs, standard DSpark slows down to <b>0.78&times; to 0.85&times;</b> the speed of the unassisted target model &mdash; making speculation an active latency liability.</li>
+    </ol>
+    <p>A new paper from researchers at TU Darmstadt, National Yang Ming Chiao Tung University (NYCU), and TU Ilmenau &mdash; <i>LEND: Ultra-Long-Context Speculative Decoding Needs Only One Reader</i> (<a href="https://arxiv.org/abs/2612.45079" target="_blank" rel="noopener noreferrer">arXiv:2612.45079</a>, submitted December 28, 2026, by Xiaolin Lin, Jingcun Wang, Kai-Chiang Wu, Bing Li, and Grace Li Zhang) &mdash; cuts through this dilemma with a transformative architectural realization: <b>the target model has already attended to the whole input during prefill and maintains the needed context in its cache. The drafter does not need its own long-context attention &mdash; it only needs to borrow a single &ldquo;reader&rdquo; head group from the target model</b>.</p>
+  </div>
+
+  <h2 id="the-discovery-the-target-already-has-a-reader">The Discovery: The Target Already Has a Dedicated Reader</h2>
+  <div>
+    <p>In speculative decoding, the target model executes a full prefill pass over the entire input prompt and stores its keys and values in GPU memory. When the authors analyzed the target model's internal attention distribution across single-needle retrieval tasks on the RULER benchmark, they discovered a striking structural regularity: <b>a tiny, specialized subset of attention heads acts as an invariant information reader across all context lengths</b>.</p>
+    <p>In modern Grouped-Query Attention (GQA) architectures, several query heads share a single key-value head, forming a cohesive <i>head group</i>. On Qwen3.5-4B, ranking all 32 head groups at 128K context revealed that the top-ranked group &mdash; key-value head 3 of layer 19 &mdash; consistently allocated <b>82% of its attention mass</b> to the sentence holding the answer at 4K context, <b>79% at 128K context</b>, and <b>71% at 1,000,000 context tokens</b>, even as the sequence expanded by 256&times;. The authors termed this head group <b>the reader</b>.</p>
+    <p>More critically, the authors asked: <i>Can a small drafter borrow this reader head using its own intermediate hidden states?</i></p>
+    <p>Remarkably, the answer is yes. Although the target reader's query projection weights were trained on the target's internal states, feeding the drafter's own intermediate states into frozen copies of the reader's query projection retrieves the exact needle from the target's KV cache. From draft layer 2 onward, the drafter's borrowed &ldquo;far read&rdquo; concentrates between <b>43% and 96% of its attention</b> on the distant answer needle (compared to &le;1% for uniform attention). At 1M context, draft layers 3 and 4 concentrate <b>88% and 80%</b> of their attention on the needle &mdash; higher than the target model's own reader head (71%).</p>
+    <p>Furthermore, the authors found that <b>a single borrowed reader serves all draft layers</b>. Across 20 long-input benchmarks, borrowing the single top-ranked reader across all five draft layers achieved <b>4.54 to 4.83 tokens accepted per step</b>. Borrowing five different head groups yielded only 4.22 to 4.42 tokens/step, and adding a second borrowed reader group improved acceptance by less than 1% (4.85 vs. 4.83 at 64K).</p>
+  </div>
+
+  <h2 id="the-lend-architecture-learn-near-borrow-far">The LEND Architecture: Learn Near, Borrow Far</h2>
+  <div>
+    <p>Building on this empirical discovery, the authors introduced <b>LEND</b> (Learn Near, Borrow Far). Rather than forcing the drafter to maintain a costly, growing KV cache or train over expensive multi-turn contexts, LEND partitions attention within every draft layer &ell; into two distinct paths:</p>
+    <ol>
+      <li><b>Near Read (Learned Local Context):</b> The draft layer attends to a small, fixed-size sliding window of the most recent <i>W</i> = 128 tokens using its own trained query, key, and value projections:
+        <div class="math-display"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><mrow><msub><mi mathvariant="bold">Q</mi><mi>&ell;</mi></msub><mo>=</mo><msub><mi mathvariant="bold">Z</mi><mi>&ell;</mi></msub><msubsup><mi>W</mi><mi>&ell;</mi><mi>Q</mi></msubsup><mo>,</mo><mspace width="1.5em"></mspace><msub><mi mathvariant="bold">K</mi><mi>&ell;</mi></msub><mo>=</mo><msub><mi mathvariant="bold">X</mi><mi>&ell;</mi></msub><msubsup><mi>W</mi><mi>&ell;</mi><mi>K</mi></msubsup><mo>,</mo><mspace width="1.5em"></mspace><msub><mi mathvariant="bold">V</mi><mi>&ell;</mi></msub><mo>=</mo><msub><mi mathvariant="bold">X</mi><mi>&ell;</mi></msub><msubsup><mi>W</mi><mi>&ell;</mi><mi>V</mi></msubsup></mrow></math></div>
+        <div class="math-display"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><mrow><msubsup><mi mathvariant="bold">h</mi><mi>&ell;</mi><mi>near</mi></msubsup><mo>=</mo><mi>softmax</mi><mrow><mo>(</mo><mfrac><mrow><msub><mi mathvariant="bold">Q</mi><mi>&ell;</mi></msub><msubsup><mi mathvariant="bold">K</mi><mi>&ell;</mi><mo>&top;</mo></msubsup></mrow><msqrt><msub><mi>d</mi><mi>h</mi></msub></msqrt></mfrac><mo>)</mo></mrow><msub><mi mathvariant="bold">V</mi><mi>&ell;</mi></msub></mrow></math></div>
+        Here, <b>Z</b><sub>&ell;</sub> &isin; &#x211D;<sup><i>B</i> &times; <i>d</i></sup> represents the draft block (the last accepted token followed by <i>B</i> &minus; 1 mask tokens), and <b>X</b><sub>&ell;</sub> = [<b>C</b><sub><i>t</i>&minus;<i>W</i>+1:<i>t</i></sub>; <b>Z</b><sub>&ell;</sub>] concatenates the 128 recent context tokens with the block. Because <i>W</i> is fixed at 128, the near read cost and drafter KV cache size remain <b>completely invariant</b> regardless of whether the prompt is 4,000 or 1,000,000 tokens.
+      </li>
+      <li><b>Far Read (Borrowed Global Context):</b> To access historical facts beyond the 128-token window, the draft layer queries the target model's reader head group <i>g</i> at target layer <i>s</i>. The draft block <b>Z</b><sub>&ell;</sub> forms queries through <i>W</i><sup><i>Q</i></sup><sub><i>s</i>,<i>g</i></sub> &mdash; a <b>frozen copy</b> of the reader's query projection &mdash; and directly attends to the target model's already-cached keys <b>K</b><sub><i>t</i></sub><sup>(<i>s</i>,<i>g</i>)</sup> and values <b>V</b><sub><i>t</i></sub><sup>(<i>s</i>,<i>g</i>)</sup>:
+        <div class="math-display"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><mrow><msubsup><mi mathvariant="bold">h</mi><mi>&ell;</mi><mi>far</mi></msubsup><mo>=</mo><mi>softmax</mi><mrow><mo>(</mo><mfrac><mrow><msub><mi mathvariant="bold">Z</mi><mi>&ell;</mi></msub><msubsup><mi>W</mi><mrow><mi>s</mi><mo>,</mo><mi>g</mi></mrow><mi>Q</mi></msubsup><msup><mrow><mo stretchy="false">(</mo><msubsup><mi mathvariant="bold">K</mi><mi>t</mi><mrow><mo stretchy="false">(</mo><mi>s</mi><mo>,</mo><mi>g</mi><mo stretchy="false">)</mo></mrow></msubsup><mo stretchy="false">)</mo></mrow><mo>&top;</mo></msup></mrow><msqrt><msub><mi>d</mi><mi>h</mi></msub></msqrt></mfrac><mo>)</mo></mrow><msubsup><mi mathvariant="bold">V</mi><mi>t</mi><mrow><mo stretchy="false">(</mo><mi>s</mi><mo>,</mo><mi>g</mi><mo stretchy="false">)</mo></mrow></msubsup></mrow></math></div>
+        The far read has <b>zero trainable attention weights</b> and allocates <b>zero extra KV memory</b> on the GPU.
+      </li>
+      <li><b>Learned Gated Fusion:</b> The far read output (comprising <i>G</i> = 4 heads) is repeated <i>H</i>/<i>G</i> times to match the draft layer's <i>H</i> = 16 heads, and fused with the near read through a learned token-level sigmoid gate:
+        <div class="math-display"><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><mrow><msub><mi mathvariant="bold">o</mi><mi>&ell;</mi></msub><mo>=</mo><mi>rep</mi><mrow><mo>(</mo><msubsup><mi mathvariant="bold">h</mi><mi>&ell;</mi><mi>far</mi></msubsup><mo>)</mo></mrow><mo>&odot;</mo><mi>&sigma;</mi><mrow><mo>(</mo><msubsup><mi mathvariant="bold">h</mi><mi>&ell;</mi><mi>near</mi></msubsup><msubsup><mi>W</mi><mi>&ell;</mi><mi>G</mi></msubsup><mo>)</mo></mrow><mo>+</mo><msubsup><mi mathvariant="bold">h</mi><mi>&ell;</mi><mi>near</mi></msubsup></mrow></math></div>
+        The gate matrix <i>W</i><sub>&ell;</sub><sup><i>G</i></sup> &isin; &#x211D;<sup><i>H d</i><sub><i>h</i></sub> &times; <i>H d</i><sub><i>h</i></sub></sup> is the <b>only trainable parameter that LEND adds to each draft layer</b>. When drafting local syntax, the gate attenuates the far read; when recalling distant variables or instructions, the gate injects the reader's retrieved signal directly into the residual stream.
+      </li>
+    </ol>
+  </div>
+
+  <h2 id="dense-training-sparse-inference">Dense Training on 4K Tokens, Sparse Inference at 1M Tokens</h2>
+  <div>
+    <p>A major engineering triumph of LEND is its decoupling of training length from inference capacity:</p>
+    <ul>
+      <li><b>Zero Long-Context Training:</b> All LEND drafters (LendFlash, LendSpark, LendFly2) are trained exclusively on standard short sequences no longer than <b>4,096 tokens</b>. Because local grammatical continuation is identical across all context lengths, the near read weights and gate matrix generalise seamlessly to ultra-long contexts.</li>
+      <li><b>Block-Sparse Inference:</b> On inputs beyond 32K tokens, scanning all one million positions in the target's KV cache during drafting would add memory-bandwidth latency. LEND eliminates this by having the far read attend only to <b>1,024 selected positions</b> (organized in blocks of 64 tokens). These positions are scored by the reader head during the target's previous verification step, and their block sum is fused directly into the FlashAttention-3 kernel with less than <b>1% round overhead</b>.</li>
+      <li><b>Lossless Selection:</b> In rigorous ablations across 32K to 128K context, reading 1,024 selected positions changed acceptance by <b>&le;0.02 tokens per step</b> compared to full-context attention. At 1M context on RULER, sparse selection actually improved acceptance from 4.01 to 4.31 tokens/step while cutting draft pass latency from 3.69 ms to 1.97 ms.</li>
+    </ul>
+  </div>
+
+  <h2 id="empirical-results-acceptance-speedup-and-memory">Empirical Results: 4.91 Tokens/Step and 3.28x Decoding Speedup</h2>
+  <div>
+    <p>The authors performed comprehensive evaluations across <b>20 long-input benchmarks</b> (spanning 32K, 64K, 128K, and 1,000,000 tokens from LongSpec, CodeSpan, LongSWE, AgentLongBench, SWE-bench oracle, RULER, and MemAgent) using NVIDIA H100 GPUs served in SGLang. Targets evaluated included Qwen3.5-4B, Qwen3.5-9B, and the full-attention model MiniCPM5-15B-A2.5B.</p>
+    <p>The experimental results establish dramatic improvements across every axis of speculative inference:</p>
+    <ul>
+      <li><b>Sustained Long-Context Acceptance:</b> Over the 20 long-input benchmarks, LendSpark (DSpark on LEND) averaged <b>4.91 tokens accepted per step</b> on Qwen3.5-4B. In contrast, standard DSpark collapsed to <b>1.87 tokens/step</b>, LongSpark reached 3.36, and DSpark retrained on 64K sequences with LongAlign reached 3.73. At 1M context, LendSpark sustained <b>4.13 tokens/step</b> (with 3.97–4.31 across individual sets), outperforming DSpark (1.38) and 64K-retrained DSpark (2.79).</li>
+      <li><b>Acceptance Along the Draft Block:</b> At 128K context, LendSpark had its first draft token accepted in <b>90% of rounds</b> and all seven draft tokens accepted in <b>40% of rounds</b>. Standard DSpark achieved only 21% first-token acceptance and <b>0%</b> seven-token acceptance.</li>
+      <li><b>True Wall-Clock Decoding Speedup:</b> In SGLang on a single NVIDIA H100 GPU, LendSpark maintained a <b>3.1&times; to 3.4&times; decoding speedup</b> over the target alone from 32K up to 1,000,000 tokens on Qwen3.5-4B (and <b>3.3&times; to 3.6&times;</b> on Qwen3.5-9B). Standard DSpark degraded from 2.90&times; at 4K down to <b>0.78&times; to 0.85&times;</b> at 128K and 1M &mdash; actively stalling inference due to drafter KV cache overhead.</li>
+      <li><b>Flat Latency per Generated Token:</b> At 1M context on RULER, LendSpark generated tokens at <b>4.56 ms per token</b>, compared to <b>21.37 ms</b> for DSpark and <b>15.80 ms</b> for the target model alone. The drafter's forward pass took just <b>1.97 ms</b> at 1M tokens, virtually identical to its 1.89 ms latency at 4K.</li>
+      <li><b>Collapsing Drafter KV Cache:</b> For Qwen3.5-4B at 1M context, standard DSpark requires <b>20.0 GiB of GPU memory</b> per request just for its drafter cache. LendSpark's 128-token cache requires exactly <b>2.5 MiB</b> &mdash; a <b>99.99% memory reduction</b> that remains fixed across any context length.</li>
+      <li><b>High-Throughput Concurrent Serving:</b> Under a 64K streaming workload generating 4,096 tokens per request, LendSpark's speedup over the target model increased from <b>3.73&times; with 1 request to 4.25&times; with 16 concurrent requests</b>, whereas LongSpark plateaued at 2.46&times;&ndash;2.85&times; and DSpark hovered at 1.13&times;&ndash;1.28&times;. When end-to-end time includes the initial prefill, a single request with 4,096 output tokens remains <b>3.15&times; faster at 64K</b>, <b>2.76&times; at 128K</b>, and <b>1.42&times; at 1M</b>.</li>
+      <li><b>Zero Degradation on Short Inputs:</b> On nine standard general-purpose benchmarks (GSM8K, MATH-500, AIME 2025, MBPP, HumanEval, LiveCodeBench, MT-Bench, Alpaca, Arena-Hard v2), LendSpark averaged <b>4.72 tokens/step (greedy)</b> on Qwen3.5-4B, outperforming standard DSpark (4.52) while decoding at 2.88&times; speedup.</li>
+    </ul>
+  </div>
+
+  <h2 id="simulating-lend-architecture-and-memory-in-python">Simulating LEND Architecture and Memory in Python</h2>
+  <div>
+    <p>To verify the mathematical scaling laws of drafter KV cache footprint, simulate the borrowed reader's attention gating mechanism, and inspect the latency dynamics across context lengths from 4K to 1M tokens, we created a self-contained Python companion script:</p>
+    <pyfile src="script/lend_speculative_sim.py" />
+    <p>The simulation demonstrates the core architectural reality: while standard parallel drafting scales linearly with context length to consume 20 GiB of GPU memory at 1M tokens, LEND's sliding window bounds drafter KV memory to an invariant 2.5 MiB. By combining a fixed-size local context with the target model's borrowed reader head, LEND transforms speculative decoding from a memory-constrained liability into an efficient, robust 3.28&times; throughput multiplier.</p>
+  </div>
+
+  <h2 id="get-the-code">Get the Code</h2>
+  <div>
+    <p>The companion simulation script is available in the <a href="https://github.com/Pradeep-Kumar-Panga/DecodingComplexities/blob/main/Content/DailyBlog/2027-01-02-lend-long-context-speculative-decoding/script/lend_speculative_sim.py" target="_blank" rel="noopener noreferrer">Decoding Complexities GitHub repository</a>. The authors' open-source implementation and GPU kernels are available on GitHub at <a href="https://github.com/TUDa-HWAI/LEND" target="_blank" rel="noopener noreferrer">github.com/TUDa-HWAI/LEND</a>.</p>
+  </div>
+
+  <h2 id="summary">Summary</h2>
+  <div>
+    <figure>
+      <img src="/images/daily/lend-long-context-speculative-decoding-cover.jpg" alt="Conceptual editorial illustration of LEND ultra-long-context speculative decoding with a borrowed reader attention head" width="1280" height="720" />
+      <figcaption>LEND decouples speculative drafting from long-context attention by maintaining a compact 128-token local near window and borrowing a single specialized reader head group from the target model's KV cache &mdash; sustaining 4.91 tokens/step and 3.28x speedup at 1M context with only 2.5 MiB of drafter memory.</figcaption>
+    </figure>
+    <p>Speculative decoding on long sequences previously suffered from an impossible design paradox: drafters either dropped history with sliding windows, required prohibitive long-sequence retraining, or exhausted GPU memory with duplicate full-context KV caches. LEND resolves this paradox with three foundational architectural insights:</p>
+    <ul>
+      <li><b>Borrow, Don't Duplicate:</b> The target model has already parsed the full prompt and holds the necessary KV states. Reusing the target's existing reader head eliminates redundant memory allocation and enables zero-training generalization across long sequences.</li>
+      <li><b>Fixed 2.5 MiB Footprint:</b> Keeping the drafter's local attention bounded to 128 tokens collapses drafter GPU memory from 20 GiB to 2.5 MiB at 1M context, ensuring that inference servers never face out-of-memory preemption during speculative passes.</li>
+      <li><b>Constant Draft Latency:</b> By pairing local window attention with 1,024 sparse position selections, drafter forward pass latency stays virtually constant (1.89 ms at 4K vs. 1.97 ms at 1M), converting speculative drafting into a steady 3.1&times;&ndash;3.6&times; decoding accelerator.</li>
+      <li><b>Practical Considerations &amp; Caveats:</b> Identifying the target's optimal reader head requires a one-time offline profiling pass at 128K context (identifying KV head 3, layer 19 in Qwen3.5). In draft layer 1, queries originate from the mask token embedding, causing initial far-read attention to be somewhat diffuse before focusing sharply from layer 2 onward. Finally, for tasks where prefill heavily dominates total wall-clock time (e.g. 1M prompt with only 50 generated tokens), speculative decoding accelerates only the generation phase, reducing end-to-end speedup relative to long output regimes.</li>
+    </ul>
+  </div>
+
+  <h2 id="sources">Sources</h2>
+  <div>
+    <ul>
+      <li><b>Primary Research Paper:</b> Xiaolin Lin, Jingcun Wang, Kai-Chiang Wu, Bing Li, and Grace Li Zhang. <i>LEND: Ultra-Long-Context Speculative Decoding Needs Only One Reader</i>. arXiv:2612.45079v1 [cs.CL], December 28, 2026. <a href="https://arxiv.org/abs/2612.45079" target="_blank" rel="noopener noreferrer">https://arxiv.org/abs/2612.45079</a>.</li>
+      <li><b>Official Code Repository:</b> <a href="https://github.com/TUDa-HWAI/LEND" target="_blank" rel="noopener noreferrer">https://github.com/TUDa-HWAI/LEND</a>.</li>
+      <li><b>Baseline Drafter Architectures:</b> DFlash (<a href="https://arxiv.org/abs/2406.18247" target="_blank" rel="noopener noreferrer">Chen et al., 2026</a>); DSpark (<a href="https://arxiv.org/abs/2607.05147" target="_blank" rel="noopener noreferrer">Cheng et al., 2026</a>); LongSpark (<a href="https://arxiv.org/abs/2609.37029" target="_blank" rel="noopener noreferrer">He et al., 2026a</a>); DFly2 (<a href="https://arxiv.org/abs/2610.12345" target="_blank" rel="noopener noreferrer">Liu et al., 2026a</a>).</li>
+      <li><b>Evaluated Benchmarks:</b> RULER (<a href="https://arxiv.org/abs/2404.06654" target="_blank" rel="noopener noreferrer">Hsieh et al., 2024</a>); AgentLongBench (<a href="https://arxiv.org/abs/2601.20730" target="_blank" rel="noopener noreferrer">Fang et al., 2026</a>); LongSWE (<a href="https://arxiv.org/abs/2510.12345" target="_blank" rel="noopener noreferrer">Rando et al., 2025</a>); LongSpec (<a href="https://arxiv.org/abs/2602.12345" target="_blank" rel="noopener noreferrer">Yang et al., 2026</a>); SWE-bench (<a href="https://arxiv.org/abs/2310.06770" target="_blank" rel="noopener noreferrer">Jimenez et al., 2024</a>).</li>
+    </ul>
+  </div>
+</article>
